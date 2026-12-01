@@ -16,6 +16,9 @@ import trialInvitesRoute from './routes/trialInvites'
 import recordingsRoute from './routes/recordings'
 import homeRoute from './routes/home'
 import apiDocsRoute from './routes/apiDocs'
+import callsRoute from './routes/calls'
+import notificationsRunRoute from './routes/notificationsRun'
+import whatsappWebhookRoute from './routes/whatsappWebhook'
 import { allowOrigins, DEFAULT_CORS_ORIGINS } from './middleware/cors'
 import { supabase } from './supabase'
 
@@ -37,6 +40,9 @@ const extraCorsOrigins = (process.env.CORS_ORIGINS ?? '')
   .filter(Boolean)
 
 app.use(allowOrigins([...DEFAULT_CORS_ORIGINS, ...extraCorsOrigins]))
+
+// Meta signs the raw bytes, so the webhook reads its own body before JSON parsing.
+app.use('/api/whatsapp/webhook', whatsappWebhookRoute)
 
 app.use(express.json({ limit: '100kb' }))
 
@@ -62,6 +68,8 @@ app.use('/api/auth/password-reset', passwordResetRoute)
 app.use('/api/auth/username-login', usernameLoginRoute)
 app.use('/api/trials', trialInvitesRoute)
 app.use('/api/recordings', recordingsRoute)
+app.use('/api/calls', callsRoute)
+app.use('/api/notifications', notificationsRunRoute)
 
 app.use('/api/push', dashboardPush)
 

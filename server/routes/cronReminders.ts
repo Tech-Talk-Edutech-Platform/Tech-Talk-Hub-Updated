@@ -1,17 +1,57 @@
 import express, { type Request, type Response } from 'express'
+import { closeAbandonedClassrooms } from '../services/classroomSweep'
+import { runNotificationEngine } from '../services/notificationEngine'
 import { sendReminders } from '../services/smsService'
 import { sendPendingTrialInvites } from '../services/trialInvites'
 
 /**
- * /api/cron/reminders: texts parents about classes starting in 10 minutes,
- * and emails trial invites that haven't gone out yet.
+ * /api/cron/reminders, every minute:
+ *   - sends due WhatsApp / email / SMS messages from the notification engine
+ *     (services/notificationEngine.ts),
+ *   - emails trial invites that haven't gone out yet,
+ *   - texts parents about classes starting in 10 minutes (old classes table),
+ *   - closes classrooms left "live" after the class (services/classroomSweep.ts).
  *
- * On Vercel there is no long-running process for node-cron, so a scheduler
- * calls this every minute instead (Vercel Cron on Pro, or Supabase pg_cron).
- * It must send `Authorization: Bearer <CRON_SECRET>`; Vercel Cron does this
- * automatically when CRON_SECRET is set on the project.
+ * On Vercel there is no long-running process for node-cron, so the database
+ * calls this every minute (pg_cron + pg_net, see
+ * supabase/migrations/20261202150000_server_tick.sql). It must send
+ * `Authorization: Bearer <CRON_SECRET>`.
  */
 const router = express.Router()
+
+const JOBS = {
+  notifications: () => runNotificationEngine(),
+  trialInvites: () => sendPendingTrialInvites(),
+  smsReminders: () => sendReminders(),
+  classrooms: () => closeAbandonedClassrooms(),
+} as const
+
+/** Runs every job; one failing (e.g. SMS keys not set yet) doesn't stop the others. */
+export async function runMinuteJobs() {
+  const names = Object.keys(JOBS).filter(
+    (name): name is keyof typeof JOBS => name in JOBS,
+  )
+  const results = await Promise.allSettled(names.map((name) => JOBS[name]()))
+  const summary: Record<string, unknown> = {}
+  results.forEach((result, index) => {
+    const name = names[index]
+    if (result.status === 'rejected') {
+      console.error(`Scheduled job ${name} failed:`, result.reason)
+      summary[name] = {
+        error:
+          result.reason instanceof Error
+            ? result.reason.message
+            : String(result.reason),
+      }
+    } else {
+      summary[name] = result.value ?? 'ok'
+    }
+  })
+  return {
+    summary,
+    allFailed: results.every((result) => result.status === 'rejected'),
+  }
+}
 
 async function run(req: Request, res: Response): Promise<void> {
   const secret = process.env.CRON_SECRET
@@ -23,29 +63,11 @@ async function run(req: Request, res: Response): Promise<void> {
     res.status(401).json({ error: 'Unauthorized' })
     return
   }
-  // One failing job (e.g. SMS keys not set yet) doesn't stop the other.
-  const [reminders, invites] = await Promise.allSettled([
-    sendReminders(),
-    sendPendingTrialInvites(),
-  ])
-  if (reminders.status === 'rejected') {
-    console.error('Reminder run failed:', reminders.reason)
-  }
-  if (invites.status === 'rejected') {
-    console.error('Trial invite run failed:', invites.reason)
-  }
-  if (reminders.status === 'rejected' && invites.status === 'rejected') {
-    res.status(500).json({ error: 'Scheduled jobs failed.' })
-    return
-  }
-  res.json({
-    ok: true,
-    reminders: reminders.status,
-    trialInvites: invites.status,
-  })
+  const { summary, allFailed } = await runMinuteJobs()
+  res.status(allFailed ? 500 : 200).json({ ok: !allFailed, ...summary })
 }
 
-// Vercel Cron sends GET; other schedulers usually POST.
+// Vercel Cron sends GET; pg_net and other schedulers POST.
 router.get('/', (req, res) => void run(req, res))
 router.post('/', (req, res) => void run(req, res))
 

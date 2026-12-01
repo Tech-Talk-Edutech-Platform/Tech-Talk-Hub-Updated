@@ -167,6 +167,7 @@ export type Database = {
       }
       calendar_events: {
         Row: {
+          availability_series_id: string | null
           booking_status: string
           class_id: string | null
           class_material_url: string | null
@@ -186,6 +187,7 @@ export type Database = {
           tutor_id: string | null
         }
         Insert: {
+          availability_series_id?: string | null
           booking_status?: string
           class_id?: string | null
           class_material_url?: string | null
@@ -205,6 +207,7 @@ export type Database = {
           tutor_id?: string | null
         }
         Update: {
+          availability_series_id?: string | null
           booking_status?: string
           class_id?: string | null
           class_material_url?: string | null
@@ -2729,6 +2732,7 @@ export type Database = {
       }
       users: {
         Row: {
+          phone: string | null
           assigned_course_id: string | null
           assigned_tutor_id: string | null
           avatar_url: string | null
@@ -2753,6 +2757,7 @@ export type Database = {
           username: string | null
         }
         Insert: {
+          phone?: string | null
           assigned_course_id?: string | null
           assigned_tutor_id?: string | null
           avatar_url?: string | null
@@ -2777,6 +2782,7 @@ export type Database = {
           username?: string | null
         }
         Update: {
+          phone?: string | null
           assigned_course_id?: string | null
           assigned_tutor_id?: string | null
           avatar_url?: string | null
@@ -2819,6 +2825,7 @@ export type Database = {
       }
       whatsapp_messages: {
         Row: {
+          job_id: string | null
           body: string
           created_at: string
           direction: string
@@ -2834,6 +2841,7 @@ export type Database = {
           trial_booking_id: string | null
         }
         Insert: {
+          job_id?: string | null
           body?: string
           created_at?: string
           direction: string
@@ -2849,6 +2857,7 @@ export type Database = {
           trial_booking_id?: string | null
         }
         Update: {
+          job_id?: string | null
           body?: string
           created_at?: string
           direction?: string
@@ -2880,6 +2889,786 @@ export type Database = {
           },
         ]
       }
+      billing_settings: {
+        Row: {
+          auto_invoice_at_classes: number
+          auto_invoice_enabled: boolean
+          auto_send: boolean
+          business_name: string
+          currency: string
+          default_classes_per_cycle: number
+          default_due_days: number
+          footer_note: string | null
+          id: number
+          invoice_prefix: string
+          payment_instructions: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          auto_invoice_at_classes?: number
+          auto_invoice_enabled?: boolean
+          auto_send?: boolean
+          business_name?: string
+          currency?: string
+          default_classes_per_cycle?: number
+          default_due_days?: number
+          footer_note?: string | null
+          id?: number
+          invoice_prefix?: string
+          payment_instructions?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          auto_invoice_at_classes?: number
+          auto_invoice_enabled?: boolean
+          auto_send?: boolean
+          business_name?: string
+          currency?: string
+          default_classes_per_cycle?: number
+          default_due_days?: number
+          footer_note?: string | null
+          id?: number
+          invoice_prefix?: string
+          payment_instructions?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      call_logs: {
+        Row: {
+          caller_id: string | null
+          cost: string | null
+          created_at: string
+          duration_seconds: number | null
+          follow_up_id: string | null
+          from_phone: string | null
+          id: string
+          lead_id: string | null
+          method: string
+          notes: string | null
+          outcome: string | null
+          provider_session_id: string | null
+          recording_url: string | null
+          status: string
+          to_phone: string
+          trial_booking_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          caller_id?: string | null
+          cost?: string | null
+          created_at?: string
+          duration_seconds?: number | null
+          follow_up_id?: string | null
+          from_phone?: string | null
+          id?: string
+          lead_id?: string | null
+          method?: string
+          notes?: string | null
+          outcome?: string | null
+          provider_session_id?: string | null
+          recording_url?: string | null
+          status?: string
+          to_phone: string
+          trial_booking_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          caller_id?: string | null
+          cost?: string | null
+          created_at?: string
+          duration_seconds?: number | null
+          follow_up_id?: string | null
+          from_phone?: string | null
+          id?: string
+          lead_id?: string | null
+          method?: string
+          notes?: string | null
+          outcome?: string | null
+          provider_session_id?: string | null
+          recording_url?: string | null
+          status?: string
+          to_phone?: string
+          trial_booking_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      class_change_log: {
+        Row: {
+          calendar_event_id: string | null
+          change: string
+          changed_at: string
+          changed_by: string | null
+          class_type: string | null
+          classroom_session_id: string | null
+          id: string
+          new_end: string | null
+          new_start: string | null
+          old_end: string | null
+          old_start: string | null
+          previous_tutor_id: string | null
+          reason: string | null
+          student_name: string | null
+          title: string | null
+          trial_booking_id: string | null
+          tutor_id: string | null
+        }
+        Insert: {
+          calendar_event_id?: string | null
+          change: string
+          changed_at?: string
+          changed_by?: string | null
+          class_type?: string | null
+          classroom_session_id?: string | null
+          id?: string
+          new_end?: string | null
+          new_start?: string | null
+          old_end?: string | null
+          old_start?: string | null
+          previous_tutor_id?: string | null
+          reason?: string | null
+          student_name?: string | null
+          title?: string | null
+          trial_booking_id?: string | null
+          tutor_id?: string | null
+        }
+        Update: {
+          calendar_event_id?: string | null
+          change?: string
+          changed_at?: string
+          changed_by?: string | null
+          class_type?: string | null
+          classroom_session_id?: string | null
+          id?: string
+          new_end?: string | null
+          new_start?: string | null
+          old_end?: string | null
+          old_start?: string | null
+          previous_tutor_id?: string | null
+          reason?: string | null
+          student_name?: string | null
+          title?: string | null
+          trial_booking_id?: string | null
+          tutor_id?: string | null
+        }
+        Relationships: []
+      }
+      contact_preferences: {
+        Row: {
+          marketing_opt_out: boolean
+          note: string | null
+          opted_out_at: string | null
+          phone: string
+          source: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          marketing_opt_out?: boolean
+          note?: string | null
+          opted_out_at?: string | null
+          phone: string
+          source?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          marketing_opt_out?: boolean
+          note?: string | null
+          opted_out_at?: string | null
+          phone?: string
+          source?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      follow_up_events: {
+        Row: {
+          actor_id: string | null
+          created_at: string
+          follow_up_id: string
+          from_due: string | null
+          id: string
+          kind: string
+          note: string | null
+          to_due: string | null
+        }
+        Insert: {
+          actor_id?: string | null
+          created_at?: string
+          follow_up_id: string
+          from_due?: string | null
+          id?: string
+          kind: string
+          note?: string | null
+          to_due?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          created_at?: string
+          follow_up_id?: string
+          from_due?: string | null
+          id?: string
+          kind?: string
+          note?: string | null
+          to_due?: string | null
+        }
+        Relationships: []
+      }
+      follow_ups: {
+        Row: {
+          cancel_reason: string | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          completed_at: string | null
+          completed_by: string | null
+          created_at: string
+          created_by: string | null
+          dedupe_key: string | null
+          due_at: string
+          due_notified_at: string | null
+          escalated_at: string | null
+          id: string
+          important: boolean
+          invoice_id: string | null
+          lead_id: string | null
+          marketer_id: string | null
+          outcome: string | null
+          parent_email: string | null
+          parent_name: string | null
+          parent_phone: string | null
+          reschedule_count: number
+          source: string
+          status: string
+          student_name: string | null
+          student_user_id: string | null
+          title: string
+          trial_booking_id: string | null
+          tutor_id: string | null
+          type: string
+          updated_at: string
+        }
+        Insert: {
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dedupe_key?: string | null
+          due_at: string
+          due_notified_at?: string | null
+          escalated_at?: string | null
+          id?: string
+          important?: boolean
+          invoice_id?: string | null
+          lead_id?: string | null
+          marketer_id?: string | null
+          outcome?: string | null
+          parent_email?: string | null
+          parent_name?: string | null
+          parent_phone?: string | null
+          reschedule_count?: number
+          source?: string
+          status?: string
+          student_name?: string | null
+          student_user_id?: string | null
+          title: string
+          trial_booking_id?: string | null
+          tutor_id?: string | null
+          type: string
+          updated_at?: string
+        }
+        Update: {
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dedupe_key?: string | null
+          due_at?: string
+          due_notified_at?: string | null
+          escalated_at?: string | null
+          id?: string
+          important?: boolean
+          invoice_id?: string | null
+          lead_id?: string | null
+          marketer_id?: string | null
+          outcome?: string | null
+          parent_email?: string | null
+          parent_name?: string | null
+          parent_phone?: string | null
+          reschedule_count?: number
+          source?: string
+          status?: string
+          student_name?: string | null
+          student_user_id?: string | null
+          title?: string
+          trial_booking_id?: string | null
+          tutor_id?: string | null
+          type?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      invoice_events: {
+        Row: {
+          actor_id: string | null
+          created_at: string
+          id: string
+          invoice_id: string
+          kind: string
+          note: string | null
+        }
+        Insert: {
+          actor_id?: string | null
+          created_at?: string
+          id?: string
+          invoice_id: string
+          kind: string
+          note?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          created_at?: string
+          id?: string
+          invoice_id?: string
+          kind?: string
+          note?: string | null
+        }
+        Relationships: []
+      }
+      invoice_items: {
+        Row: {
+          amount: number | null
+          description: string
+          id: string
+          invoice_id: string
+          position: number
+          quantity: number
+          unit_price: number
+        }
+        Insert: {
+          amount?: number | null
+          description: string
+          id?: string
+          invoice_id: string
+          position?: number
+          quantity?: number
+          unit_price?: number
+        }
+        Update: {
+          amount?: number | null
+          description?: string
+          id?: string
+          invoice_id?: string
+          position?: number
+          quantity?: number
+          unit_price?: number
+        }
+        Relationships: []
+      }
+      invoice_payments: {
+        Row: {
+          amount: number
+          created_at: string
+          id: string
+          invoice_id: string
+          method: string
+          note: string | null
+          paid_on: string
+          recorded_by: string | null
+          reference: string | null
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          id?: string
+          invoice_id: string
+          method?: string
+          note?: string | null
+          paid_on: string
+          recorded_by?: string | null
+          reference?: string | null
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          id?: string
+          invoice_id?: string
+          method?: string
+          note?: string | null
+          paid_on?: string
+          recorded_by?: string | null
+          reference?: string | null
+        }
+        Relationships: []
+      }
+      invoices: {
+        Row: {
+          amount_paid: number
+          classes_credited_at: string | null
+          classes_included: number
+          course_id: string | null
+          created_at: string
+          created_by: string | null
+          currency: string
+          cycle_no: number | null
+          discount: number
+          due_date: string
+          id: string
+          invoice_number: string
+          issue_date: string
+          kind: string
+          last_sent_at: string | null
+          lead_id: string | null
+          marketer_id: string | null
+          notes: string | null
+          paid_at: string | null
+          parent_email: string | null
+          parent_name: string | null
+          parent_phone: string | null
+          programme: string | null
+          send_count: number
+          sent_at: string | null
+          source: string
+          status: string
+          student_id: string
+          student_name: string
+          subtotal: number
+          total: number
+          trigger_note: string | null
+          updated_at: string
+          void_reason: string | null
+          voided_at: string | null
+        }
+        Insert: {
+          amount_paid?: number
+          classes_credited_at?: string | null
+          classes_included?: number
+          course_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          cycle_no?: number | null
+          discount?: number
+          due_date: string
+          id?: string
+          invoice_number: string
+          issue_date?: string
+          kind?: string
+          last_sent_at?: string | null
+          lead_id?: string | null
+          marketer_id?: string | null
+          notes?: string | null
+          paid_at?: string | null
+          parent_email?: string | null
+          parent_name?: string | null
+          parent_phone?: string | null
+          programme?: string | null
+          send_count?: number
+          sent_at?: string | null
+          source?: string
+          status?: string
+          student_id: string
+          student_name: string
+          subtotal?: number
+          total?: number
+          trigger_note?: string | null
+          updated_at?: string
+          void_reason?: string | null
+          voided_at?: string | null
+        }
+        Update: {
+          amount_paid?: number
+          classes_credited_at?: string | null
+          classes_included?: number
+          course_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          cycle_no?: number | null
+          discount?: number
+          due_date?: string
+          id?: string
+          invoice_number?: string
+          issue_date?: string
+          kind?: string
+          last_sent_at?: string | null
+          lead_id?: string | null
+          marketer_id?: string | null
+          notes?: string | null
+          paid_at?: string | null
+          parent_email?: string | null
+          parent_name?: string | null
+          parent_phone?: string | null
+          programme?: string | null
+          send_count?: number
+          sent_at?: string | null
+          source?: string
+          status?: string
+          student_id?: string
+          student_name?: string
+          subtotal?: number
+          total?: number
+          trigger_note?: string | null
+          updated_at?: string
+          void_reason?: string | null
+          voided_at?: string | null
+        }
+        Relationships: []
+      }
+      message_templates: {
+        Row: {
+          audience: string
+          body: string
+          category: string
+          channel: string
+          description: string | null
+          enabled: boolean
+          key: string
+          name: string
+          subject: string | null
+          updated_at: string
+          updated_by: string | null
+          wa_language: string
+          wa_params: string[]
+          wa_template_name: string | null
+        }
+        Insert: {
+          audience: string
+          body: string
+          category?: string
+          channel: string
+          description?: string | null
+          enabled?: boolean
+          key: string
+          name: string
+          subject?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          wa_language?: string
+          wa_params?: string[]
+          wa_template_name?: string | null
+        }
+        Update: {
+          audience?: string
+          body?: string
+          category?: string
+          channel?: string
+          description?: string | null
+          enabled?: boolean
+          key?: string
+          name?: string
+          subject?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          wa_language?: string
+          wa_params?: string[]
+          wa_template_name?: string | null
+        }
+        Relationships: []
+      }
+      notification_jobs: {
+        Row: {
+          attempts: number
+          body: string | null
+          calendar_event_id: string | null
+          cancel_reason: string | null
+          cancelled_at: string | null
+          category: string
+          channel: string
+          condition: string | null
+          created_at: string
+          created_by: string | null
+          dedupe_key: string
+          delivered_at: string | null
+          event: string
+          failed_at: string | null
+          follow_up_id: string | null
+          id: string
+          invoice_id: string | null
+          last_error: string | null
+          lead_id: string | null
+          locked_at: string | null
+          marketer_id: string | null
+          max_attempts: number
+          needs_manual: boolean
+          next_attempt_at: string | null
+          payload: Json
+          provider: string | null
+          provider_message_id: string | null
+          recipient_email: string | null
+          recipient_name: string | null
+          recipient_phone: string | null
+          recipient_time_zone: string | null
+          recipient_user_id: string | null
+          respect_quiet_hours: boolean
+          scheduled_for: string
+          sent_at: string | null
+          sent_via: string | null
+          status: string
+          student_user_id: string | null
+          subject: string | null
+          template_key: string | null
+          trial_booking_id: string | null
+          tutor_id: string | null
+          updated_at: string
+          whatsapp_message_id: string | null
+        }
+        Insert: {
+          attempts?: number
+          body?: string | null
+          calendar_event_id?: string | null
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          category?: string
+          channel: string
+          condition?: string | null
+          created_at?: string
+          created_by?: string | null
+          dedupe_key: string
+          delivered_at?: string | null
+          event: string
+          failed_at?: string | null
+          follow_up_id?: string | null
+          id?: string
+          invoice_id?: string | null
+          last_error?: string | null
+          lead_id?: string | null
+          locked_at?: string | null
+          marketer_id?: string | null
+          max_attempts?: number
+          needs_manual?: boolean
+          next_attempt_at?: string | null
+          payload?: Json
+          provider?: string | null
+          provider_message_id?: string | null
+          recipient_email?: string | null
+          recipient_name?: string | null
+          recipient_phone?: string | null
+          recipient_time_zone?: string | null
+          recipient_user_id?: string | null
+          respect_quiet_hours?: boolean
+          scheduled_for: string
+          sent_at?: string | null
+          sent_via?: string | null
+          status?: string
+          student_user_id?: string | null
+          subject?: string | null
+          template_key?: string | null
+          trial_booking_id?: string | null
+          tutor_id?: string | null
+          updated_at?: string
+          whatsapp_message_id?: string | null
+        }
+        Update: {
+          attempts?: number
+          body?: string | null
+          calendar_event_id?: string | null
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          category?: string
+          channel?: string
+          condition?: string | null
+          created_at?: string
+          created_by?: string | null
+          dedupe_key?: string
+          delivered_at?: string | null
+          event?: string
+          failed_at?: string | null
+          follow_up_id?: string | null
+          id?: string
+          invoice_id?: string | null
+          last_error?: string | null
+          lead_id?: string | null
+          locked_at?: string | null
+          marketer_id?: string | null
+          max_attempts?: number
+          needs_manual?: boolean
+          next_attempt_at?: string | null
+          payload?: Json
+          provider?: string | null
+          provider_message_id?: string | null
+          recipient_email?: string | null
+          recipient_name?: string | null
+          recipient_phone?: string | null
+          recipient_time_zone?: string | null
+          recipient_user_id?: string | null
+          respect_quiet_hours?: boolean
+          scheduled_for?: string
+          sent_at?: string | null
+          sent_via?: string | null
+          status?: string
+          student_user_id?: string | null
+          subject?: string | null
+          template_key?: string | null
+          trial_booking_id?: string | null
+          tutor_id?: string | null
+          updated_at?: string
+          whatsapp_message_id?: string | null
+        }
+        Relationships: []
+      }
+      student_billing: {
+        Row: {
+          amount: number | null
+          auto_invoice: boolean
+          classes_per_cycle: number | null
+          course_id: string | null
+          currency: string | null
+          due_days: number | null
+          notes: string | null
+          parent_email: string | null
+          parent_name: string | null
+          parent_phone: string | null
+          programme: string | null
+          student_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          amount?: number | null
+          auto_invoice?: boolean
+          classes_per_cycle?: number | null
+          course_id?: string | null
+          currency?: string | null
+          due_days?: number | null
+          notes?: string | null
+          parent_email?: string | null
+          parent_name?: string | null
+          parent_phone?: string | null
+          programme?: string | null
+          student_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          amount?: number | null
+          auto_invoice?: boolean
+          classes_per_cycle?: number | null
+          course_id?: string | null
+          currency?: string | null
+          due_days?: number | null
+          notes?: string | null
+          parent_email?: string | null
+          parent_name?: string | null
+          parent_phone?: string | null
+          programme?: string | null
+          student_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       v_upcoming_student_classes: {
@@ -2894,6 +3683,137 @@ export type Database = {
       }
     }
     Functions: {
+      billing_can_manage: {
+        Args: never
+        Returns: boolean
+      }
+      billing_settings_save: {
+        Args: { p: Json }
+        Returns: Database['public']['Tables']['billing_settings']['Row']
+      }
+      class_records: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          cancel_reason: string | null
+          cancelled_at: string | null
+          calendar_event_id: string | null
+          class_type: string | null
+          classroom_session_id: string | null
+          end_time: string
+          first_start: string | null
+          outcome: string | null
+          record_key: string
+          reschedule_count: number
+          room_code: string | null
+          source: string
+          start_time: string
+          status: string
+          student_name: string | null
+          title: string | null
+          trial_booking_id: string | null
+          tutor_id: string | null
+          tutor_name: string | null
+        }[]
+      }
+      create_tutor_availability_series: {
+        Args: { p_starts: string[]; p_tutor_id?: string }
+        Returns: Json
+      }
+      delete_tutor_availability_series: {
+        Args: { p_series_id: string; p_from?: string }
+        Returns: number
+      }
+      follow_up_add_note: {
+        Args: { p_id: string; p_note: string; p_kind?: string }
+        Returns: Database['public']['Tables']['follow_up_events']['Row']
+      }
+      follow_up_reschedule: {
+        Args: { p_id: string; p_due_at: string; p_note?: string }
+        Returns: Database['public']['Tables']['follow_ups']['Row']
+      }
+      follow_up_save: {
+        Args: { p_id: string | null; p_fields: Json }
+        Returns: Database['public']['Tables']['follow_ups']['Row']
+      }
+      follow_up_set_status: {
+        Args: {
+          p_id: string
+          p_status: string
+          p_note?: string
+          p_outcome?: string
+        }
+        Returns: Database['public']['Tables']['follow_ups']['Row']
+      }
+      invoice_add_note: {
+        Args: { p_id: string; p_note: string }
+        Returns: undefined
+      }
+      invoice_create_next: {
+        Args: { p_student_id: string }
+        Returns: Database['public']['Tables']['invoices']['Row']
+      }
+      invoice_record_payment: {
+        Args: {
+          p_id: string
+          p_amount: number
+          p_paid_on: string
+          p_method?: string
+          p_reference?: string
+          p_note?: string
+          p_credit_classes?: boolean
+        }
+        Returns: Database['public']['Tables']['invoices']['Row']
+      }
+      invoice_save: {
+        Args: { p_id: string | null; p: Json }
+        Returns: Database['public']['Tables']['invoices']['Row']
+      }
+      invoice_send: {
+        Args: { p_id: string }
+        Returns: Database['public']['Tables']['invoices']['Row']
+      }
+      invoice_void: {
+        Args: { p_id: string; p_reason: string }
+        Returns: Database['public']['Tables']['invoices']['Row']
+      }
+      log_call: {
+        Args: {
+          p_to_phone: string
+          p_outcome?: string
+          p_notes?: string
+          p_follow_up_id?: string
+          p_lead_id?: string
+          p_duration_seconds?: number
+        }
+        Returns: Database['public']['Tables']['call_logs']['Row']
+      }
+      message_template_save: {
+        Args: {
+          p_key: string
+          p_body: string
+          p_subject?: string
+          p_enabled?: boolean
+          p_wa_template_name?: string
+          p_wa_params?: string[]
+        }
+        Returns: Database['public']['Tables']['message_templates']['Row']
+      }
+      notification_job_action: {
+        Args: { p_id: string; p_action: string }
+        Returns: Database['public']['Tables']['notification_jobs']['Row']
+      }
+      set_contact_opt_out: {
+        Args: { p_phone: string; p_opt_out: boolean; p_note?: string }
+        Returns: Database['public']['Tables']['contact_preferences']['Row']
+      }
+      set_my_phone: {
+        Args: { p_phone: string }
+        Returns: undefined
+      }
+      student_billing_save: {
+        Args: { p_student_id: string; p: Json }
+        Returns: Database['public']['Tables']['student_billing']['Row']
+      }
       assign_dashboard_trial: { Args: { p_lead: string }; Returns: string }
       book_trial: {
         Args: {

@@ -140,9 +140,38 @@ function SessionSpinner() {
  * The home page for visitors; signed-in people go to their dashboard. Only
  * someone with a saved session waits (briefly) while it's restored.
  */
+/**
+ * Signed-in people go straight to their own dashboard. The role comes from
+ * their profile (the same place the dashboard checks), so they land there
+ * in one step instead of bouncing through /student first. Google sign-in
+ * returns here.
+ */
 function HomeRoute({ user, loading }: { user: User | null; loading: boolean }) {
+  const [profileRole, setProfileRole] = React.useState<{
+    userId: string
+    role: string | null
+  } | null>(null)
+  const userId = user?.id ?? null
+  useEffect(() => {
+    if (!userId) return undefined
+    let active = true
+    void supabase
+      .from('users')
+      .select('role')
+      .eq('id', userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (active) setProfileRole({ userId, role: data?.role ?? null })
+      })
+    return () => {
+      active = false
+    }
+  }, [userId])
+
   if (user) {
-    const role: unknown = user.user_metadata?.role
+    if (profileRole?.userId !== user.id) return <SessionSpinner />
+    const role: unknown =
+      profileRole.role ?? user.app_metadata?.role ?? user.user_metadata?.role
     return <Navigate to={`/${isAppRole(role) ? role : 'student'}`} replace />
   }
   if (loading) return <SessionSpinner />

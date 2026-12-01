@@ -3,10 +3,12 @@ import {
   Award,
   ClipboardCheck,
   FileCheck2,
+  BellRing,
   BookOpen,
   Calendar,
   CreditCard,
   GraduationCap,
+  ReceiptText,
   Layers,
   Layers3,
   LayoutDashboard,
@@ -48,6 +50,7 @@ const studentGroups: NavigationGroup[] = [
       { id: 'recordings', label: 'My Recordings', icon: Video },
       { id: 'exams', label: 'Exams', icon: FileCheck2 },
       { id: 'grades', label: 'Grades', icon: Award },
+      { id: 'billing', label: 'Invoices & Payments', icon: ReceiptText },
     ],
   },
 ]
@@ -70,7 +73,11 @@ const tutorGroups: NavigationGroup[] = [
 const adminGroups: NavigationGroup[] = [
   {
     label: 'Sales',
-    items: [{ id: 'sales', label: 'Sales & Trials', icon: TrendingUp }],
+    items: [
+      { id: 'sales', label: 'Sales & Trials', icon: TrendingUp },
+      { id: 'follow-ups', label: 'Reminders & Follow-ups', icon: BellRing },
+      { id: 'invoices', label: 'Invoices', icon: ReceiptText },
+    ],
   },
   {
     label: 'E-Commerce',
@@ -112,7 +119,19 @@ export function dashboardNavigation(role: AppRole) {
       ? studentGroups
       : role === 'tutor'
         ? tutorGroups
-        : [{ label: 'Sales', items: SALES_NAV }]
+        : [
+            {
+              label: 'Sales',
+              items: [
+                ...SALES_NAV,
+                {
+                  id: 'follow-ups',
+                  label: 'Reminders & Follow-ups',
+                  icon: BellRing,
+                },
+              ],
+            },
+          ]
   return [overview, ...groups, settings]
 }
 

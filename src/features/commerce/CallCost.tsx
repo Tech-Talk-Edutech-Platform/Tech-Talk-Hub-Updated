@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { plannedDb } from '../../lib/plannedDb'
+import { supabase } from '../../supabase'
 import { PhoneCall, DollarSign } from 'lucide-react'
 
 const PROVIDER_RATE_PER_MIN = 0.02 // USD – change per provider (Twilio, etc.)
@@ -22,7 +22,7 @@ async function loadCallCosts(): Promise<CallCostStats> {
 
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
 
-  const { data, error } = await plannedDb
+  const { data, error } = await supabase
     .from('call_logs')
     .select('duration_seconds, created_at')
 

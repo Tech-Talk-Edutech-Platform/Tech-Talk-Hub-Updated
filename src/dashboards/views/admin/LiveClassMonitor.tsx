@@ -15,6 +15,7 @@ import {
 import { toast } from 'react-hot-toast'
 import type { Tables } from '../../../types/database'
 import { getErrorMessage } from '../../../lib/getErrorMessage'
+import { useNow } from '../../../hooks/useNow'
 
 type MonitorTutor = Pick<Tables<'users'>, 'id' | 'full_name' | 'email' | 'role'>
 
@@ -151,6 +152,7 @@ const LiveClassMonitor = ({ notifyTutor }: LiveClassMonitorProps) => {
   const [classes, setClasses] = useState<MonitorClass[]>([])
   const [tutors, setTutors] = useState<MonitorTutor[]>([])
   const [loading, setLoading] = useState(true)
+  const clock = useNow(60_000)
   const [refreshing, setRefreshing] = useState(false)
   const [search, setSearch] = useState('')
   const [pingingTutorId, setPingingTutorId] = useState<string | null>(null)
@@ -418,9 +420,21 @@ const LiveClassMonitor = ({ notifyTutor }: LiveClassMonitorProps) => {
             filteredClasses.map((item) => {
               const assigned = Boolean(item.tutor_id)
               const link = getMeetLink(item)
-              const status =
+              const savedStatus =
                 item.calendar_event?.session_status ||
                 (item.completed ? 'completed' : 'scheduled')
+              // Started but never ended (the tutor left without "End
+              // class"): over 15 minutes past its end it isn't live any
+              // more. The database closes it for good after 2 hours.
+              const endMs = item.calendar_event?.end_time
+                ? Date.parse(item.calendar_event.end_time)
+                : Number.NaN
+              const status =
+                savedStatus === 'ongoing' &&
+                Number.isFinite(endMs) &&
+                clock > endMs + 15 * 60_000
+                  ? 'overrun'
+                  : savedStatus
               const statusClass =
                 status === 'ongoing'
                   ? 'bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-400'
@@ -461,11 +475,13 @@ const LiveClassMonitor = ({ notifyTutor }: LiveClassMonitorProps) => {
                         >
                           {status === 'ongoing'
                             ? 'Live now'
-                            : status === 'completed'
-                              ? 'Completed'
-                              : status === 'cancelled'
-                                ? 'Cancelled'
-                                : 'Scheduled'}
+                            : status === 'overrun'
+                              ? 'Over · not ended'
+                              : status === 'completed'
+                                ? 'Completed'
+                                : status === 'cancelled'
+                                  ? 'Cancelled'
+                                  : 'Scheduled'}
                         </span>
                       </div>
                     </div>

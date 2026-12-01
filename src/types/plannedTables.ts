@@ -8,7 +8,7 @@ import type { Database } from './database'
 
 /*
  * The schema that parked features (support issues, notes topics,
- * tutors' lesson notes, invoices, call costs, sales reporting, marketers and
+ * tutors' lesson notes, sales reporting, marketers and
  * referrals) were written against.
  *
  * None of the tables and functions below exist in the database yet, and the
@@ -123,55 +123,6 @@ type PlannedTables = {
         'users'
       >,
     ]
-  >
-
-  /** Invoices issued to customers; `total` is in KES. */
-  invoices: PlannedTable<
-    {
-      id: string
-      invoice_number: string
-      customer_id: string
-      date_created: string
-      due_date: string | null
-      total: number
-      paid: boolean
-    },
-    'invoice_number' | 'customer_id' | 'total',
-    [ForeignKey<'invoices_customer_id_fkey', 'customer_id', 'customers'>]
-  >
-
-  /** An invoice's line items; `unit_price` is in KES. */
-  invoice_items: PlannedTable<
-    {
-      id: string
-      invoice_id: string
-      description: string
-      quantity: number
-      unit_price: number
-    },
-    'invoice_id' | 'description' | 'quantity' | 'unit_price',
-    [ForeignKey<'invoice_items_invoice_id_fkey', 'invoice_id', 'invoices'>]
-  >
-
-  /** Billing contacts that invoices are addressed to. */
-  customers: PlannedTable<
-    {
-      id: string
-      name: string
-      email: string | null
-      phone: string | null
-    },
-    'name'
-  >
-
-  /** Calls made from the sales desk, priced per minute. */
-  call_logs: PlannedTable<
-    {
-      id: string
-      duration_seconds: number | null
-      created_at: string
-    },
-    'duration_seconds'
   >
 
   /** Topics group notes within a course. */

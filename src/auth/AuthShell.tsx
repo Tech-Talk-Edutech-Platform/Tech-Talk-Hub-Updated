@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
 
@@ -13,8 +14,14 @@ type AuthShellProps = {
 /** The branded card the login and password pages sit in. */
 export function AuthShell({ title, subtitle, children }: AuthShellProps) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F8DAFC] p-4 sm:p-6">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[#F8DAFC] p-4 pt-20 sm:p-6 sm:pt-20">
       <Toaster position="top-center" />
+      <Link
+        to="/"
+        className="absolute top-4 left-4 inline-flex items-center gap-2 rounded-full bg-white/80 px-4 py-2 text-sm font-bold text-slate-700 shadow-sm transition-colors hover:bg-white focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-hidden sm:top-6 sm:left-6"
+      >
+        <ArrowLeft size={16} aria-hidden="true" /> Back to website
+      </Link>
       <div className="w-full max-w-md rounded-[32px] border border-white bg-white p-7 shadow-xl sm:p-10">
         <div className="mb-8 text-center">
           <Link

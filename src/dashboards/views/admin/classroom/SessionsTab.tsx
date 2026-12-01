@@ -184,7 +184,7 @@ export function SessionListItem({
             </h4>
             {expired ? (
               <span className="inline-flex shrink-0 items-center rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-black tracking-wide text-slate-600 uppercase dark:bg-white/10 dark:text-slate-300">
-                Expired
+                {session.status === 'live' ? 'Over · not ended' : 'Expired'}
               </span>
             ) : (
               <StatusPill status={session.status} />

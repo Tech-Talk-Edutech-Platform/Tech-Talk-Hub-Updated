@@ -4,6 +4,7 @@ import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
 import type { EventClickArg } from '@fullcalendar/core'
+import type { DateClickArg } from '@fullcalendar/interaction'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../supabase'
 import { queryKeys } from '../../lib/queryClient'
@@ -52,6 +53,9 @@ import {
   type UnavailablePeriod,
 } from '../../features/availability/tutorStatus'
 import { browserTimeZone } from '../../lib/timeZones'
+import { AvailabilitySeriesModal } from '../../features/availability/AvailabilitySeriesModal'
+import { ClassRecordsPanel } from '../../features/classRecords/ClassRecordsPanel'
+import { useClassRecords } from '../../features/classRecords/api'
 
 type AppUser = Tables<'users'>
 type Lead = Tables<'leads'>
@@ -410,7 +414,9 @@ export default function GlobalScheduleView({
   const [showAvailability, setShowAvailability] = useState(false)
   const [showMeetingLink, setShowMeetingLink] = useState(false)
   const [showMerge, setShowMerge] = useState(false)
-  const [availabilityStart, setAvailabilityStart] = useState('')
+  const [availabilityAt, setAvailabilityAt] = useState<Date | null>(null)
+  const [showCancelled, setShowCancelled] = useState(false)
+  const [cancelledInfo, setCancelledInfo] = useState<string | null>(null)
   const [meetingLinkDraft, setMeetingLinkDraft] = useState('')
   const [selectedStudentToMerge, setSelectedStudentToMerge] = useState('')
   const [reassignTutorId, setReassignTutorId] = useState('')
@@ -563,6 +569,31 @@ export default function GlobalScheduleView({
     () => calendarEvents.filter((e) => !isArchived(e) && canSeeEvent(e)),
     [calendarEvents, canSeeEvent],
   )
+  // "Show cancelled classes": cancelled trials and classes from the class
+  // records (a cancelled trial's slot goes back to being open, so the
+  // calendar itself no longer has it).
+  // ±120 days around today; the day (not the minute) keeps the query key stable.
+  const today = Math.floor(now / 86_400_000) * 86_400_000
+  const cancelledRange = useMemo(
+    () =>
+      [
+        new Date(today - 120 * 86_400_000),
+        new Date(today + 121 * 86_400_000),
+      ] as const,
+    [today],
+  )
+  const cancelledQuery = useClassRecords(
+    cancelledRange[0],
+    cancelledRange[1],
+    showCancelled && (admin || tutor),
+  )
+  const cancelledRecords = useMemo(
+    () =>
+      showCancelled
+        ? (cancelledQuery.data ?? []).filter((r) => r.status === 'cancelled')
+        : [],
+    [showCancelled, cancelledQuery.data],
+  )
   const fullCalendarEvents = useMemo(
     () => [
       ...visibleEvents.map((event) => {
@@ -616,8 +647,40 @@ export default function GlobalScheduleView({
           backgroundColor: '#94a3b8',
         }
       }),
+      ...cancelledRecords.map((record) => {
+        const who = record.student_name ?? record.title ?? 'Class'
+        const kind = record.class_type === 'trial' ? 'Trial' : 'Class'
+        const tutorText = record.tutor_name ? ` (${record.tutor_name})` : ''
+        const cancelledOn = record.cancelled_at
+          ? ` on ${prettyDate(record.cancelled_at)}`
+          : ''
+        const reason = record.cancel_reason
+          ? ` Reason: ${record.cancel_reason}`
+          : ''
+        return {
+          id: `cancelled-${record.record_key}`,
+          title: `Cancelled · ${who}${admin && record.tutor_name ? ` · ${record.tutor_name}` : ''}`,
+          start: record.start_time,
+          end: record.end_time,
+          backgroundColor: '#f1f5f9',
+          borderColor: '#94a3b8',
+          textColor: '#64748b',
+          classNames: ['line-through', 'opacity-80'],
+          extendedProps: {
+            cancelledText: `${kind} with ${who}${tutorText} on ${prettyDate(record.start_time)} was cancelled${cancelledOn}.${reason}`,
+          },
+        }
+      }),
     ],
-    [visibleEvents, findUser, attendanceByEvent, periods, admin, now],
+    [
+      visibleEvents,
+      findUser,
+      attendanceByEvent,
+      periods,
+      admin,
+      now,
+      cancelledRecords,
+    ],
   )
 
   const unassignedLeads = useMemo(
@@ -705,33 +768,26 @@ export default function GlobalScheduleView({
       setSelectedEvent(null)
     }, 'Session deleted from the calendar.')
 
-  const createAvailability = () =>
+  const openAvailability = (at: Date | null) => {
+    setAvailabilityAt(at)
+    setShowAvailability(true)
+  }
+
+  const deleteSeries = (event: CalendarEvent) =>
     runAction(async () => {
-      if (!availabilityStart) throw new Error('Choose a start date and time.')
-      const start = new Date(availabilityStart)
-      if (Number.isNaN(start.getTime()) || start <= new Date())
-        throw new Error('Availability must be in the future.')
-      const { error } = await supabase.rpc('create_tutor_availability', {
-        p_start: start.toISOString(),
-      })
+      if (!event.availability_series_id) return
+      const { data, error } = await supabase.rpc(
+        'delete_tutor_availability_series',
+        {
+          p_series_id: event.availability_series_id,
+          p_from: event.start_time,
+        },
+      )
       if (error) throw error
-      setShowAvailability(false)
-      setAvailabilityStart('')
-      if (
-        authUser &&
-        periodCovering(
-          periods,
-          authUser.id,
-          start.getTime(),
-          start.getTime() + 3_600_000,
-        )
-      ) {
-        toast(
-          'You’re set as unavailable then, so this slot stays paused until you’re available again.',
-          { icon: '⏸️', duration: 8000 },
-        )
-      }
-    }, 'One-hour availability slot created. A 15-minute break is enforced.')
+      setSelectedEvent(null)
+      if (!data)
+        throw new Error('No open slots were left to remove in this series.')
+    }, 'This and the later open slots in the series were removed. Booked ones stay.')
 
   const requestBooking = (event: CalendarEvent) =>
     runAction(async () => {
@@ -1002,11 +1058,27 @@ export default function GlobalScheduleView({
   }
 
   const handleEventClick = (info: EventClickArg) => {
+    const cancelledText: unknown = info.event.extendedProps.cancelledText
+    if (typeof cancelledText === 'string') {
+      setCancelledInfo(cancelledText)
+      return
+    }
     const event = calendarEvents.find((e) => e.id === info.event.id)
     if (!event) return
     setSelectedEvent(event)
     setReassignTutorId(event.tutor_id || '')
     setMeetingLinkDraft(event.meet_link || '')
+  }
+
+  // A click on empty calendar time opens "Create available slots" there.
+  const handleDateClick = (arg: DateClickArg) => {
+    const at = new Date(arg.date)
+    if (arg.allDay) at.setHours(16, 0, 0, 0)
+    if (at.getTime() <= Date.now()) {
+      toast('Pick a time in the future to add an open slot.', { icon: '🕒' })
+      return
+    }
+    openAvailability(at)
   }
 
   const myRequestForEvent =
@@ -1090,9 +1162,9 @@ export default function GlobalScheduleView({
             <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />{' '}
             Refresh
           </button>
-          {tutor && (
+          {(tutor || admin) && (
             <button
-              onClick={() => setShowAvailability(true)}
+              onClick={() => openAvailability(null)}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-extrabold text-white hover:bg-indigo-700"
             >
               <CalendarDays size={16} /> Add availability
@@ -1193,6 +1265,18 @@ export default function GlobalScheduleView({
                   Unavailable
                 </span>
               )}
+              {(admin || tutor) && (
+                <label className="flex cursor-pointer items-center gap-1.5 font-bold text-slate-600 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={showCancelled}
+                    onChange={(e) => setShowCancelled(e.target.checked)}
+                    className="size-3.5 accent-indigo-600"
+                  />
+                  Show cancelled classes
+                  {showCancelled && cancelledQuery.isFetching && ' …'}
+                </label>
+              )}
             </div>
           </div>
           <div
@@ -1213,6 +1297,7 @@ export default function GlobalScheduleView({
               selectable={false}
               events={fullCalendarEvents}
               eventClick={handleEventClick}
+              dateClick={admin || tutor ? handleDateClick : undefined}
               slotMinTime="07:00:00"
               slotMaxTime="21:00:00"
               allDaySlot={false}
@@ -1226,7 +1311,13 @@ export default function GlobalScheduleView({
           </div>
         </section>
 
-        <aside className="space-y-4 xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:self-start xl:overflow-y-auto xl:overscroll-contain">
+        {(admin || tutor) && (
+          <div className="min-w-0 xl:col-start-1">
+            <ClassRecordsPanel showTutor={admin} />
+          </div>
+        )}
+
+        <aside className="space-y-4 xl:sticky xl:top-4 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:max-h-[calc(100dvh-2rem)] xl:self-start xl:overflow-y-auto xl:overscroll-contain">
           {student && (
             <Panel title="Your permanent meeting link" icon={Video}>
               {studentMeetLink ? (
@@ -1764,6 +1855,28 @@ export default function GlobalScheduleView({
                 </button>
               </div>
             )}
+            {canManageSelected &&
+              isFreeSlot(selectedEvent) &&
+              selectedEvent.availability_series_id && (
+                <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-white/10">
+                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Repeating slots
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    This slot was created as part of a repeating set. Booked
+                    slots in the set always stay.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void deleteSeries(selectedEvent)}
+                    className="w-full rounded-xl border border-rose-200 px-3 py-2 text-sm font-extrabold text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10"
+                  >
+                    <Trash2 size={14} className="mr-1 inline" /> Remove this and
+                    later open slots
+                  </button>
+                </div>
+              )}
             {canManageSelected && (
               <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-white/10">
                 <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
@@ -1821,42 +1934,34 @@ export default function GlobalScheduleView({
       )}
 
       {showAvailability && (
-        <Modal
-          size="wide"
-          closeLabel="Close schedule dialog"
-          title="Create tutor availability"
+        <AvailabilitySeriesModal
+          initialStart={availabilityAt}
+          tutors={
+            admin
+              ? tutors.map((t) => ({ id: t.id, name: displayName(t) }))
+              : null
+          }
           onClose={() => setShowAvailability(false)}
+          onCreated={(result) => {
+            if (result.created > 0)
+              toast.success(
+                `${result.created} open slot${result.created === 1 ? '' : 's'} created. A 15-minute break is kept around each.`,
+              )
+            void reload()
+          }}
+        />
+      )}
+
+      {cancelledInfo && (
+        <Modal
+          size="compact"
+          closeLabel="Close"
+          title="Cancelled class"
+          onClose={() => setCancelledInfo(null)}
         >
-          <p className="mb-4 text-sm leading-6 text-slate-500">
-            This creates a fixed <strong>60-minute</strong> slot. The database
-            checks for conflicts and enforces a <strong>15-minute break</strong>{' '}
-            before and after it.
+          <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">
+            {cancelledInfo}
           </p>
-          <label className="block text-sm font-bold text-slate-700 dark:text-slate-200">
-            Start date and time
-            <input
-              type="datetime-local"
-              value={availabilityStart}
-              min={new Date(now + 60000).toISOString().slice(0, 16)}
-              onChange={(e) => setAvailabilityStart(e.target.value)}
-              className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm dark:border-white/10 dark:bg-slate-800"
-            />
-          </label>
-          <div className="mt-5 flex justify-end gap-2">
-            <button
-              onClick={() => setShowAvailability(false)}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold dark:border-white/10"
-            >
-              Cancel
-            </button>
-            <button
-              disabled={saving || !availabilityStart}
-              onClick={() => void createAvailability()}
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-extrabold text-white disabled:opacity-50"
-            >
-              {saving ? 'Saving…' : 'Create 1-hour slot'}
-            </button>
-          </div>
         </Modal>
       )}
 

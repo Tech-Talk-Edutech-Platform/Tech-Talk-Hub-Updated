@@ -15,6 +15,7 @@ import { isSalesView } from '../features/sales/navigation'
 import { notifyDashboardTutor } from './notifyDashboardTutor'
 import { NotificationBell } from '../features/notifications/NotificationBell'
 import { useNotificationCenter } from '../features/notifications/useNotificationCenter'
+import { useEngineHeartbeat } from '../features/followUps/useEngineHeartbeat'
 
 const AdminPricingPage = lazy(() => import('./views/admin/AdminPricingPage'))
 const GlobalScheduleView = lazy(() => import('./views/GlobalScheduleView'))
@@ -67,6 +68,11 @@ const AdminSalesView = lazy(() =>
     default: module.AdminSalesView,
   })),
 )
+const FollowUpsView = lazy(() => import('../features/followUps/FollowUpsView'))
+const InvoicesView = lazy(() => import('../features/invoices/InvoicesView'))
+const StudentBillingView = lazy(
+  () => import('../features/invoices/StudentBillingView'),
+)
 const SalesPortalView = lazy(() =>
   import('../features/sales/SalesDashboardViews').then((module) => ({
     default: module.SalesPortalView,
@@ -84,6 +90,8 @@ export default function DashboardLayout({
   // One per dashboard: the bell in the sidebar and the one in the mobile top
   // bar share it, so a new notification pops up once.
   const notificationCenter = useNotificationCenter(user.id)
+  // Admin and sales dashboards nudge the reminder engine while open.
+  useEngineHeartbeat(isAdminRole(role) || role === 'marketer')
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const activeView = dashboardView(role, params.get('view'))
@@ -163,6 +171,14 @@ export default function DashboardLayout({
         case 'grades':
           return <StudentGradesView userId={user.id} />
 
+        case 'billing':
+          return (
+            <StudentBillingView
+              userId={user.id}
+              invoiceId={params.get('invoice')}
+            />
+          )
+
         case 'dashboard':
         default:
           return (
@@ -230,6 +246,9 @@ export default function DashboardLayout({
 
     // Marketer (sales team) views
     if (role === 'marketer') {
+      if (activeView === 'follow-ups') {
+        return <FollowUpsView userId={user.id} isAdmin={false} />
+      }
       return (
         <SalesPortalView
           userId={user.id}
@@ -248,6 +267,18 @@ export default function DashboardLayout({
 
         case 'Leads':
           return <LeadsPage />
+
+        case 'follow-ups':
+          return <FollowUpsView userId={user.id} isAdmin />
+
+        case 'invoices':
+          return (
+            <InvoicesView
+              userId={user.id}
+              role={role}
+              invoiceId={params.get('invoice')}
+            />
+          )
 
         case 'courses-hub':
           return <AdminCoursesView />
@@ -352,9 +383,10 @@ export default function DashboardLayout({
         activeView !== 'global-schedule' &&
         activeView !== 'schedule' &&
         role !== 'marketer' && <Toaster position="top-right" />}
-      {role === 'marketer' && activeView === 'settings' && (
-        <Toaster position="top-right" />
-      )}
+      {role === 'marketer' &&
+        (activeView === 'settings' || activeView === 'follow-ups') && (
+          <Toaster position="top-right" />
+        )}
       <DashboardViewBoundary key={activeView}>
         <Suspense
           fallback={

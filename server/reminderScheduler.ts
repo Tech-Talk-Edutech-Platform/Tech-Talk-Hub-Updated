@@ -1,21 +1,12 @@
 import cron from 'node-cron'
-import { sendReminders } from './services/smsService'
-import { sendPendingTrialInvites } from './services/trialInvites'
+import { runMinuteJobs } from './routes/cronReminders'
 
 /**
- * Every minute: texts reminders for classes starting soon, and emails trial
- * invites that haven't gone out yet (see services/trialInvites.ts).
+ * Every minute while the server runs as a long-lived process (locally, or
+ * on a host other than Vercel): the same jobs as /api/cron/reminders.
  */
 export function startReminderScheduler(): void {
   cron.schedule('* * * * *', async () => {
-    const results = await Promise.allSettled([
-      sendReminders(),
-      sendPendingTrialInvites(),
-    ])
-    for (const result of results) {
-      if (result.status === 'rejected') {
-        console.error('Scheduled job failed:', result.reason)
-      }
-    }
+    await runMinuteJobs()
   })
 }
