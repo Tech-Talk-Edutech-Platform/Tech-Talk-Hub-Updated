@@ -76,8 +76,19 @@ export const openApiDocument: OpenApiDocument = {
     { name: 'Accounts', description: 'Signing in and password resets.' },
     { name: 'Payments', description: 'Receipts and receipt verification.' },
     { name: 'Leads', description: 'Website lead capture.' },
-    { name: 'Notifications', description: 'Web push to tutors.' },
+    { name: 'Trials', description: 'Trial class invites and family links.' },
+    {
+      name: 'Notifications',
+      description:
+        'Web push to tutors, and the message queue that sends WhatsApp, email and SMS.',
+    },
+    { name: 'Calls', description: 'Phone calls from sales to parents.' },
     { name: 'Scheduler', description: 'Jobs run by a cron scheduler.' },
+    {
+      name: 'Webhooks',
+      description:
+        'Callbacks from Meta (WhatsApp) and Africa’s Talking (calls). Not for people or the dashboards.',
+    },
   ],
   paths: {
     '/api/classroom/token': {
@@ -405,6 +416,200 @@ export const openApiDocument: OpenApiDocument = {
         },
       },
     },
+    '/api/notifications/status': {
+      get: {
+        operationId: 'notificationChannels',
+        tags: ['Notifications'],
+        summary: 'Which message channels are connected',
+        description:
+          'Says which channels the server can use right now, without showing any keys. Shown under Reminders & Follow-ups › Channels & calls.\n\nAdmins and sales only.',
+        security: [{ supabaseAuth: [] }],
+        responses: {
+          '200': json(ref('ChannelStatus'), 'Channel status.'),
+          '401': error('Not signed in as an admin or sales rep.'),
+        },
+      },
+    },
+    '/api/notifications/run': {
+      post: {
+        operationId: 'runNotifications',
+        tags: ['Notifications'],
+        summary: 'Send the messages that are due now',
+        description: [
+          'Sends due WhatsApp, email and SMS messages from the queue, retries failed ones, and closes classrooms left open after their class. Open admin and sales dashboards call this every 2 minutes as a backup for the minute job (`/api/cron/reminders`).',
+          '',
+          'A call less than 20 seconds after the previous one returns `{ "skipped": true }`. Messages are claimed in the database before sending, so overlapping runs never send one twice.',
+          '',
+          'Admins and sales only.',
+        ].join('\n'),
+        security: [{ supabaseAuth: [] }],
+        responses: {
+          '200': json(
+            ref('NotificationRunResponse'),
+            'Run finished, or skipped because one ran less than 20 seconds ago.',
+          ),
+          '401': error('Not signed in as an admin or sales rep.'),
+        },
+      },
+    },
+    '/api/trials/email-status': {
+      get: {
+        operationId: 'trialEmailStatus',
+        tags: ['Trials'],
+        summary: 'Check that trial emails can be sent',
+        description:
+          'Says whether the server’s email is set up, and why not if it isn’t. Staff only (admins, sales, tutors).',
+        security: [{ supabaseAuth: [] }],
+        responses: {
+          '200': json(ref('EmailStatus'), 'Email status.'),
+          '401': error('Not signed in as staff.'),
+        },
+      },
+    },
+    '/api/trials/send-pending': {
+      post: {
+        operationId: 'sendPendingTrialInvites',
+        tags: ['Trials'],
+        summary: 'Send queued trial invites',
+        description: [
+          'Emails the classroom link for trials still waiting for their invite, each to the address on its booking and only once. The website calls it right after a family books, so it takes no input and needs no sign-in: calling it early or often only changes the timing. The minute job sends the same queue.',
+          '',
+          'Rate limit: 6 requests per minute per IP.',
+        ].join('\n'),
+        responses: {
+          '200': json(ref('Ok'), 'Queue processed.'),
+          '429': response('TooManyRequests'),
+          '503': error('The invite queue couldn’t be processed.'),
+        },
+      },
+    },
+    '/api/trials/{bookingId}/invite': {
+      post: {
+        operationId: 'sendTrialInvite',
+        tags: ['Trials'],
+        summary: 'Email a family their trial classroom link',
+        description: [
+          'Emails the family the link to join their trial class. An invite that was already sent isn’t sent again unless `resend` is true.',
+          '',
+          'Admins may email any trial, sales reps the trials credited to them, and tutors their own.',
+          '',
+          'Rate limit: 20 requests per minute per IP.',
+        ].join('\n'),
+        security: [{ supabaseAuth: [] }],
+        parameters: [
+          {
+            name: 'bookingId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+            description: 'The trial booking.',
+          },
+        ],
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': { schema: ref('TrialInviteRequest') },
+          },
+        },
+        responses: {
+          '200': json(
+            ref('TrialInviteResult'),
+            '`status` says whether it was sent, skipped or failed; `error` says why.',
+          ),
+          '400': error('bookingId isn’t a booking id.'),
+          '401': error('Not signed in, or the session expired.'),
+          '403': error('Not your trial.'),
+          '404': error('No booking has this id.'),
+          '409': error(
+            'The trial finished, was cancelled, has no classroom yet, or its invite is being sent right now.',
+          ),
+          '429': response('TooManyRequests'),
+          '500': error('The invite couldn’t be sent.'),
+          '503': error(
+            'Email isn’t set up on the server, or the trial tables are missing.',
+          ),
+        },
+      },
+    },
+    '/api/trials/{bookingId}/guest-link': {
+      post: {
+        operationId: 'trialGuestLink',
+        tags: ['Trials'],
+        summary: 'Get a family join link for a trial',
+        description: [
+          'Returns a link the family can open to join the trial classroom without signing in. It stops working once the trial is over.',
+          '',
+          'Admins may share any trial, sales reps the trials credited to them, and tutors their own.',
+          '',
+          'Rate limit: 20 requests per minute per IP.',
+        ].join('\n'),
+        security: [{ supabaseAuth: [] }],
+        parameters: [
+          {
+            name: 'bookingId',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+            description: 'The trial booking.',
+          },
+        ],
+        responses: {
+          '200': json(ref('GuestLinkResponse'), 'Join link.'),
+          '400': error('bookingId isn’t a booking id.'),
+          '401': error('Not signed in.'),
+          '403': error('Not staff, or not your trial.'),
+          '404': error('No booking has this id.'),
+          '409': error(
+            'The trial finished, was cancelled, uses a Meet link, or has no classroom yet.',
+          ),
+          '429': response('TooManyRequests'),
+          '503': error('The trial tables are missing in the database.'),
+        },
+      },
+    },
+    '/api/calls/status': {
+      get: {
+        operationId: 'callStatus',
+        tags: ['Calls'],
+        summary: 'What the Call button can do',
+        description:
+          'Says whether calling through the platform is set up, and which phone number the signed-in rep has saved (the platform rings it first).\n\nAdmins and sales only.',
+        security: [{ supabaseAuth: [] }],
+        responses: {
+          '200': json(ref('CallStatus'), 'Call options for this user.'),
+          '401': error('Not signed in as an admin or sales rep.'),
+        },
+      },
+    },
+    '/api/calls/click-to-call': {
+      post: {
+        operationId: 'clickToCall',
+        tags: ['Calls'],
+        summary: 'Call a parent through the platform',
+        description: [
+          'Rings the rep’s own phone through Africa’s Talking. When they answer, the parent is dialled and sees the company number. The call is logged against the follow-up or lead, and its length and cost are added when it ends.',
+          '',
+          'Needs `AT_VOICE_NUMBER` on the server and the rep’s phone saved under Reminders & Follow-ups › Channels & calls. Without them, reps call from their own phone and log the call.',
+          '',
+          'Admins and sales only. Rate limit: 10 requests per minute per IP.',
+        ].join('\n'),
+        security: [{ supabaseAuth: [] }],
+        requestBody: body('ClickToCallRequest'),
+        responses: {
+          '200': json(
+            ref('ClickToCallResponse'),
+            'The rep’s phone is ringing.',
+          ),
+          '400': error(
+            'The parent’s number doesn’t look right, or the rep hasn’t saved their own phone.',
+          ),
+          '401': error('Not signed in as an admin or sales rep.'),
+          '429': response('TooManyRequests'),
+          '502': error('Africa’s Talking refused the call.'),
+          '503': error('Calling through the platform isn’t set up.'),
+        },
+      },
+    },
     '/api/cron/recordings': {
       get: {
         operationId: 'cleanUpRecordings',
@@ -446,40 +651,185 @@ export const openApiDocument: OpenApiDocument = {
       get: {
         operationId: 'runReminders',
         tags: ['Scheduler'],
-        summary: 'Send class reminder texts',
-        description:
-          'Texts parents about classes starting in 10 minutes. A scheduler calls this every minute; Vercel Cron uses GET, others can POST.',
+        summary: 'Run the minute jobs',
+        description: [
+          'Runs everything that has to happen on time:',
+          '',
+          '- **notifications**: sends due WhatsApp, email and SMS messages (trial messages A–I, class reminders, invoice emails) and retries failed ones',
+          '- **trialInvites**: emails trial classroom links still waiting',
+          '- **smsReminders**: texts parents about classes starting in 10 minutes',
+          '- **classrooms**: closes classrooms left open after their class',
+          '',
+          'A failing job doesn’t stop the others; each job’s result or error is in the response.',
+          '',
+          'The database calls this every minute with POST (pg_cron job `tth-server-tick`, which reads the URL and secret from the Supabase vault). Vercel Cron uses GET.',
+        ].join('\n'),
         security: [{ cronSecret: [] }],
         responses: {
           '200': json(
-            {
-              type: 'object',
-              properties: { ok: { type: 'boolean', example: true } },
-            },
-            'Reminders sent.',
+            ref('MinuteJobsResponse'),
+            'Jobs ran. A job that failed reports its error.',
           ),
           '401': error('Missing or wrong cron secret.'),
-          '500': error('The reminder run failed.'),
+          '500': json(
+            ref('MinuteJobsResponse'),
+            'Every job failed. Each job’s error is listed.',
+          ),
           '503': error('No cron secret is configured on the server.'),
         },
       },
       post: {
         operationId: 'runRemindersPost',
         tags: ['Scheduler'],
-        summary: 'Send class reminder texts (POST)',
-        description: 'Same as the GET form, for schedulers that only POST.',
+        summary: 'Run the minute jobs (POST)',
+        description:
+          'Same as the GET form. This is what the database’s minute job calls.',
         security: [{ cronSecret: [] }],
         responses: {
           '200': json(
-            {
-              type: 'object',
-              properties: { ok: { type: 'boolean', example: true } },
-            },
-            'Reminders sent.',
+            ref('MinuteJobsResponse'),
+            'Jobs ran. A job that failed reports its error.',
           ),
           '401': error('Missing or wrong cron secret.'),
-          '500': error('The reminder run failed.'),
+          '500': json(
+            ref('MinuteJobsResponse'),
+            'Every job failed. Each job’s error is listed.',
+          ),
           '503': error('No cron secret is configured on the server.'),
+        },
+      },
+    },
+    '/api/whatsapp/webhook': {
+      get: {
+        operationId: 'whatsAppWebhookVerify',
+        tags: ['Webhooks'],
+        summary: 'WhatsApp webhook check',
+        description:
+          'Meta calls this once when the webhook is saved in the Meta app (WhatsApp › Configuration › Webhook). It answers with `hub.challenge` when `hub.verify_token` matches `WHATSAPP_VERIFY_TOKEN`.',
+        parameters: [
+          {
+            name: 'hub.mode',
+            in: 'query',
+            required: true,
+            schema: { type: 'string', enum: ['subscribe'] },
+          },
+          {
+            name: 'hub.verify_token',
+            in: 'query',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Must equal `WHATSAPP_VERIFY_TOKEN`.',
+          },
+          {
+            name: 'hub.challenge',
+            in: 'query',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Sent back as the response body.',
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Verified. The body is `hub.challenge`.',
+            content: {
+              'text/plain': {
+                schema: { type: 'string', example: '1158201444' },
+              },
+            },
+          },
+          '403': {
+            description:
+              'The token doesn’t match, or `WHATSAPP_VERIFY_TOKEN` isn’t set.',
+          },
+        },
+      },
+      post: {
+        operationId: 'whatsAppWebhook',
+        tags: ['Webhooks'],
+        summary: 'WhatsApp delivery updates and replies',
+        description: [
+          'Meta posts message status changes (sent, delivered, read, failed) and parents’ replies here. Status changes update the message log under Reminders & Follow-ups › Messages.',
+          '',
+          'Replies show in the sales WhatsApp view and notify the family’s rep. `STOP` opts the number out of follow-ups (class reminders and invoices still go), `START` opts back in, and `YES` creates a call-back follow-up.',
+          '',
+          'The body is checked against `X-Hub-Signature-256` with `WHATSAPP_APP_SECRET`, so it must be the exact bytes Meta sent. Repeated deliveries of the same event are ignored.',
+        ].join('\n'),
+        parameters: [
+          {
+            name: 'X-Hub-Signature-256',
+            in: 'header',
+            required: true,
+            schema: { type: 'string', example: 'sha256=5d41402abc4b2a76…' },
+            description:
+              'HMAC-SHA256 of the raw body with the Meta app secret.',
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                description:
+                  'Meta’s webhook payload: `entry[].changes[].value` with `statuses` and `messages`.',
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Received.' },
+          '400': { description: 'The body isn’t JSON.' },
+          '401': {
+            description:
+              'Missing or wrong signature, or `WHATSAPP_APP_SECRET` isn’t set.',
+          },
+        },
+      },
+    },
+    '/api/calls/voice': {
+      post: {
+        operationId: 'voiceCallback',
+        tags: ['Webhooks'],
+        summary: 'Africa’s Talking voice callback',
+        description: [
+          'Africa’s Talking calls this when a platform call is answered and when it ends. Set it as the voice number’s callback URL, with `token` set to `AT_VOICE_CALLBACK_TOKEN`.',
+          '',
+          'When the rep answers (`isActive=1`) it replies with XML that dials the parent, recorded if `AT_VOICE_RECORD` is on. When the call ends it saves the outcome, length, cost and recording on the call log and adds a note to the follow-up.',
+        ].join('\n'),
+        parameters: [
+          {
+            name: 'token',
+            in: 'query',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Must equal `AT_VOICE_CALLBACK_TOKEN`.',
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/x-www-form-urlencoded': {
+              schema: ref('VoiceCallback'),
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description:
+              'While the call is active: call instructions as XML. When it has ended: an empty body.',
+            content: {
+              'application/xml': {
+                schema: {
+                  type: 'string',
+                  example:
+                    '<?xml version="1.0" encoding="UTF-8"?><Response><Dial phoneNumbers="+254712345678" record="false" sequential="true" callerId="+254711000000"/></Response>',
+                },
+              },
+            },
+          },
+          '403': {
+            description: 'Wrong or missing token, or calls aren’t set up.',
+          },
         },
       },
     },
@@ -698,6 +1048,274 @@ export const openApiDocument: OpenApiDocument = {
           tutor_id: { type: 'string', format: 'uuid' },
           title: { type: 'string', example: 'New class booked' },
           body: { type: 'string', example: 'Tomorrow at 4:00 PM' },
+        },
+      },
+      Ok: {
+        type: 'object',
+        required: ['ok'],
+        properties: { ok: { type: 'boolean', example: true } },
+      },
+      JobError: {
+        type: 'object',
+        required: ['error'],
+        properties: {
+          error: { type: 'string', description: 'Why the job failed.' },
+        },
+      },
+      EmailStatus: {
+        type: 'object',
+        required: ['ready'],
+        properties: {
+          ready: { type: 'boolean', example: true },
+          reason: {
+            type: 'string',
+            description: 'Why email can’t be sent, when `ready` is false.',
+          },
+        },
+      },
+      TrialInviteRequest: {
+        type: 'object',
+        properties: {
+          resend: {
+            type: 'boolean',
+            default: false,
+            description: 'Send again even if the invite was already sent.',
+          },
+        },
+      },
+      TrialInviteResult: {
+        type: 'object',
+        required: ['status', 'to', 'error'],
+        properties: {
+          status: { type: 'string', enum: ['sent', 'skipped', 'failed'] },
+          to: {
+            type: 'string',
+            format: 'email',
+            nullable: true,
+            example: 'parent@example.com',
+          },
+          error: {
+            type: 'string',
+            nullable: true,
+            description: 'Why it was skipped or failed.',
+          },
+        },
+      },
+      GuestLinkResponse: {
+        type: 'object',
+        required: ['url'],
+        properties: {
+          url: {
+            type: 'string',
+            format: 'uri',
+            example:
+              'https://www.techtalk-hub.com/classroom/trial-k3x9p2?join=1#guest=1796220000.Zx8…',
+          },
+        },
+      },
+      ChannelStatus: {
+        type: 'object',
+        properties: {
+          whatsapp: {
+            type: 'object',
+            properties: {
+              api: {
+                type: 'boolean',
+                description:
+                  'WhatsApp Cloud API keys are set, so messages send by themselves. When false they wait for a rep to send by hand.',
+              },
+              webhook: {
+                type: 'boolean',
+                description: 'Delivery updates and replies can be received.',
+              },
+            },
+          },
+          email: {
+            type: 'object',
+            properties: {
+              providers: {
+                type: 'array',
+                items: { type: 'string', enum: ['smtp', 'resend'] },
+                description: 'Email providers set up, in the order tried.',
+                example: ['smtp'],
+              },
+            },
+          },
+          sms: {
+            type: 'boolean',
+            description: 'Africa’s Talking SMS keys are set.',
+          },
+          calls: {
+            type: 'object',
+            properties: {
+              clickToCall: {
+                type: 'boolean',
+                description: 'Calling through the platform is set up.',
+              },
+            },
+          },
+          scheduler: {
+            type: 'object',
+            properties: {
+              cronSecret: {
+                type: 'boolean',
+                description: '`CRON_SECRET` is set, so the minute job can run.',
+              },
+            },
+          },
+        },
+      },
+      EngineRun: {
+        type: 'object',
+        description: 'What one run of the message queue did.',
+        properties: {
+          claimed: {
+            type: 'integer',
+            description: 'Messages picked up.',
+            example: 4,
+          },
+          sent: { type: 'integer', example: 3 },
+          queuedForManual: {
+            type: 'integer',
+            description:
+              'WhatsApp messages put in the rep’s queue to send by hand (no API keys yet).',
+            example: 1,
+          },
+          deferred: {
+            type: 'integer',
+            description:
+              'Held until 08:00 in the family’s time zone (communication hours).',
+          },
+          retrying: {
+            type: 'integer',
+            description:
+              'Will be tried again: after a failure, or in 30 minutes if the channel’s keys aren’t set.',
+          },
+          failed: {
+            type: 'integer',
+            description:
+              'Gave up after the last try, or the message was invalid.',
+          },
+          cancelled: {
+            type: 'integer',
+            description: 'Dropped because the number opted out.',
+          },
+        },
+      },
+      ClassroomSweep: {
+        type: 'object',
+        properties: {
+          checked: {
+            type: 'integer',
+            description: 'Live classrooms looked at.',
+            example: 2,
+          },
+          closed: {
+            type: 'integer',
+            description: 'Closed because their class was over.',
+            example: 1,
+          },
+        },
+      },
+      NotificationRunResponse: {
+        type: 'object',
+        properties: {
+          skipped: {
+            type: 'boolean',
+            description:
+              'True when a run happened less than 20 seconds ago. Nothing else is returned then.',
+          },
+          engine: { oneOf: [ref('EngineRun'), ref('JobError')] },
+          classrooms: { oneOf: [ref('ClassroomSweep'), ref('JobError')] },
+        },
+      },
+      MinuteJobsResponse: {
+        type: 'object',
+        required: ['ok'],
+        properties: {
+          ok: {
+            type: 'boolean',
+            description: 'False only when every job failed.',
+            example: true,
+          },
+          notifications: { oneOf: [ref('EngineRun'), ref('JobError')] },
+          trialInvites: {
+            oneOf: [{ type: 'string', enum: ['ok'] }, ref('JobError')],
+          },
+          smsReminders: {
+            oneOf: [{ type: 'string', enum: ['ok'] }, ref('JobError')],
+          },
+          classrooms: { oneOf: [ref('ClassroomSweep'), ref('JobError')] },
+        },
+      },
+      CallStatus: {
+        type: 'object',
+        required: ['clickToCall', 'myPhone'],
+        properties: {
+          clickToCall: {
+            type: 'boolean',
+            description: 'Calling through the platform is set up.',
+          },
+          myPhone: {
+            type: 'string',
+            nullable: true,
+            description:
+              'The rep’s saved phone, which the platform rings first.',
+            example: '+254712345678',
+          },
+        },
+      },
+      ClickToCallRequest: {
+        type: 'object',
+        required: ['to'],
+        properties: {
+          to: {
+            type: 'string',
+            description:
+              'The parent’s phone. A number starting with 0 is read as Kenyan; other countries need their country code.',
+            example: '0712 345 678',
+          },
+          followUpId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Log the call on this follow-up.',
+          },
+          leadId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Log the call on this lead.',
+          },
+        },
+      },
+      ClickToCallResponse: {
+        type: 'object',
+        required: ['callId', 'message'],
+        properties: {
+          callId: { type: 'string', format: 'uuid' },
+          message: {
+            type: 'string',
+            example:
+              'Your phone will ring now. Answer it and you’ll be connected to the parent.',
+          },
+        },
+      },
+      VoiceCallback: {
+        type: 'object',
+        description: 'Fields Africa’s Talking sends. All arrive as text.',
+        properties: {
+          sessionId: { type: 'string' },
+          isActive: {
+            type: 'string',
+            enum: ['0', '1'],
+            description: '`1` while the call is up, `0` once it has ended.',
+          },
+          durationInSeconds: { type: 'string', example: '184' },
+          amount: { type: 'string', example: '15.00' },
+          currencyCode: { type: 'string', example: 'KES' },
+          recordingUrl: { type: 'string', format: 'uri' },
+          status: { type: 'string', example: 'Success' },
+          callSessionState: { type: 'string' },
+          hangupCause: { type: 'string', example: 'NORMAL_CLEARING' },
         },
       },
     },
