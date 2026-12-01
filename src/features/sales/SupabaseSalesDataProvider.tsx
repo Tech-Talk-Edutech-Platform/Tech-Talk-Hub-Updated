@@ -11,7 +11,9 @@ import {
   zoneOr,
   zonedTimeToMs,
 } from '../../lib/timeZones'
-import type { Tables } from '../../types/database'
+import type { Database, Tables } from '../../types/database'
+import { loadPeriods } from '../availability/api'
+import { periodCovering } from '../availability/tutorStatus'
 import { GRADE_CATEGORIES } from './gradeCategories'
 import {
   SalesDataContext,
@@ -39,6 +41,7 @@ import {
   type TrialBooking,
   type TrialSlot,
   type TrialStatus,
+  type TutorClass,
   type WhatsAppMessage,
   type WhatsAppStatus,
   type WhatsAppTemplate,
@@ -177,6 +180,22 @@ function mapBooking(
   }
 }
 
+type ClassRow =
+  Database['public']['Functions']['sales_tutor_calendar']['Returns'][number]
+
+/**
+ * Every tutor's booked sessions between `from` and `to`. Empty when the
+ * database can't list them yet (migration 20261201120000 not applied): the
+ * booking area then shows the booked trials only.
+ */
+async function loadTutorClasses(from: Date, to: Date): Promise<ClassRow[]> {
+  const { data, error } = await supabase.rpc('sales_tutor_calendar', {
+    p_from: from.toISOString(),
+    p_to: to.toISOString(),
+  })
+  return error ? [] : (data ?? [])
+}
+
 function buildSnapshot(rows: {
   tutors: Pick<
     Tables<'users'>,
@@ -190,6 +209,8 @@ function buildSnapshot(rows: {
     Tables<'calendar_events'>,
     'id' | 'tutor_id' | 'start_time' | 'end_time'
   >[]
+  /** Booked sessions on tutors' calendars (`sales_tutor_calendar`). */
+  classes: ClassRow[]
   leads: Tables<'leads'>[]
   bookings: BookingRow[]
   sales: Tables<'sales'>[]
@@ -274,6 +295,19 @@ function buildSnapshot(rows: {
   )
   const slots = [...openSlots, ...bookedSlots].toSorted((a, b) =>
     a.start.localeCompare(b.start),
+  )
+  const tutorClasses: TutorClass[] = rows.classes.flatMap((row) =>
+    activeMentors.has(row.tutor_id)
+      ? [
+          {
+            id: row.event_id,
+            mentorId: row.tutor_id,
+            start: row.start_time,
+            end: row.end_time,
+            title: row.title,
+          },
+        ]
+      : [],
   )
 
   // A parent's current booking: the newest one not removed.
@@ -374,6 +408,7 @@ function buildSnapshot(rows: {
     mentors,
     reps,
     slots,
+    tutorClasses,
     leads,
     bookings: allBookings,
     sales,
@@ -474,12 +509,30 @@ async function loadSnapshot(): Promise<SalesSnapshot> {
     throw failure(failed.error, 'Couldn’t load the sales dashboard.')
   }
 
+  // Open slots of a tutor who set themselves unavailable then are paused: not
+  // offered. (Booking them is refused by the database anyway.)
+  const [periods, classes] = await Promise.all([
+    loadPeriods('all').catch(() => []),
+    loadTutorClasses(now, slotsUntil),
+  ])
+  const bookable = (freeSlots.data ?? []).filter(
+    (slot) =>
+      !slot.tutor_id ||
+      !periodCovering(
+        periods,
+        slot.tutor_id,
+        new Date(slot.start_time).getTime(),
+        new Date(slot.end_time).getTime(),
+      ),
+  )
+
   return buildSnapshot({
     tutors: tutors.data ?? [],
     programs: programs.data ?? [],
     marketers: marketers.data ?? [],
     targets: targets.data ?? [],
-    freeSlots: freeSlots.data ?? [],
+    freeSlots: bookable,
+    classes,
     leads: leads.data ?? [],
     bookings: bookings.data ?? [],
     sales: sales.data ?? [],
@@ -577,6 +630,8 @@ const WATCHED_TABLES = [
   'whatsapp_messages',
   'calendar_events',
   'mentor_grade_categories',
+  // A tutor going unavailable pauses their open slots.
+  'tutor_unavailability',
 ] as const
 
 export function SupabaseSalesDataProvider({
@@ -794,6 +849,10 @@ export function SupabaseSalesDataProvider({
           slotId: row.slot_id,
           busy: row.busy,
           timeZone: zoneOr(row.time_zone),
+          // Undefined until migration 20261201120000 is applied.
+          unavailable: row.unavailable ?? false,
+          unavailableUntil: row.unavailable_until ?? null,
+          unavailableNote: row.unavailable_note?.trim() || null,
         }))
       },
 

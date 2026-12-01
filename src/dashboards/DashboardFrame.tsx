@@ -73,11 +73,14 @@ export function DashboardFrame({
   role,
   activeView = 'dashboard',
   pending = true,
+  notifications,
   children,
 }: {
   role: AppRole
   activeView?: string
   pending?: boolean
+  /** The notification bell, in the sidebar (desktop) and the top bar (mobile). */
+  notifications?: { sidebar: ReactNode; header: ReactNode }
   children: ReactNode
 }) {
   const [collapsed, setCollapsed] = useState(false)
@@ -94,8 +97,11 @@ export function DashboardFrame({
       <aside
         className={`hidden shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-4 lg:sticky lg:top-0 lg:block lg:h-dvh lg:self-start dark:border-white/10 dark:bg-white/5 ${collapsed ? 'w-20' : 'w-64'}`}
       >
-        <div className="mb-5 flex min-h-11 items-center justify-between gap-2">
-          {!collapsed && <p className="text-sm font-bold">{label}</p>}
+        <div className="mb-5 flex min-h-11 items-center justify-between gap-1">
+          {!collapsed && (
+            <p className="min-w-0 flex-1 truncate text-sm font-bold">{label}</p>
+          )}
+          {!collapsed && notifications?.sidebar}
           <button
             type="button"
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -105,6 +111,9 @@ export function DashboardFrame({
             {collapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
           </button>
         </div>
+        {collapsed && notifications && (
+          <div className="mb-5">{notifications.sidebar}</div>
+        )}
         <RoleNavigation
           role={role}
           activeView={activeView}
@@ -126,7 +135,8 @@ export function DashboardFrame({
           >
             <Menu size={20} aria-hidden="true" />
           </button>
-          <p className="truncate text-sm font-bold">{label}</p>
+          <p className="min-w-0 flex-1 truncate text-sm font-bold">{label}</p>
+          {notifications?.header}
         </header>
         {mobileOpen && (
           <Modal

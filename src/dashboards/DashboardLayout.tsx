@@ -13,6 +13,8 @@ import type { DashboardIdentity } from '../types/dashboardIdentity'
 import { isAdminRole } from '../types/roles'
 import { isSalesView } from '../features/sales/navigation'
 import { notifyDashboardTutor } from './notifyDashboardTutor'
+import { NotificationBell } from '../features/notifications/NotificationBell'
+import { useNotificationCenter } from '../features/notifications/useNotificationCenter'
 
 const AdminPricingPage = lazy(() => import('./views/admin/AdminPricingPage'))
 const GlobalScheduleView = lazy(() => import('./views/GlobalScheduleView'))
@@ -79,6 +81,9 @@ export default function DashboardLayout({
   onProfileSaved?: () => void
 }) {
   const { role } = user
+  // One per dashboard: the bell in the sidebar and the one in the mobile top
+  // bar share it, so a new notification pops up once.
+  const notificationCenter = useNotificationCenter(user.id)
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const activeView = dashboardView(role, params.get('view'))
@@ -312,8 +317,37 @@ export default function DashboardLayout({
     return null
   }
 
+  const scheduleView = isAdmin
+    ? 'global-schedule'
+    : role === 'marketer'
+      ? null
+      : 'schedule'
+  const scheduleHref = scheduleView
+    ? dashboardViewUrl(role, scheduleView)
+    : undefined
+
   return (
-    <DashboardFrame role={role} activeView={activeView} pending={false}>
+    <DashboardFrame
+      role={role}
+      activeView={activeView}
+      pending={false}
+      notifications={{
+        sidebar: (
+          <NotificationBell
+            center={notificationCenter}
+            align="left"
+            scheduleHref={scheduleHref}
+          />
+        ),
+        header: (
+          <NotificationBell
+            center={notificationCenter}
+            align="right"
+            scheduleHref={scheduleHref}
+          />
+        ),
+      }}
+    >
       {activeView !== 'sales' &&
         activeView !== 'global-schedule' &&
         activeView !== 'schedule' &&

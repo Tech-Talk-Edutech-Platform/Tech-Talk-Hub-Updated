@@ -9,6 +9,7 @@ import type { DashboardIdentity } from '../../../types/dashboardIdentity'
 import { RecentRecordingsCard } from '../../../components/recordings/RecentRecordingsCard'
 import { Avatar } from '../../../components/ui/Avatar'
 import { useMyProfile } from '../../../hooks/useMyProfile'
+import { TutorStatusControl } from '../../../features/availability/TutorStatusControl'
 
 interface TutorHomeViewProps {
   userId: string
@@ -124,22 +125,17 @@ export default function TutorHomeView({
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-4 rounded-full border border-gray-100 bg-gray-50/80 p-3.5 shadow-xs dark:border-white/10 dark:bg-white/5">
+          <div className="flex min-w-0 items-start gap-4 rounded-3xl border border-gray-100 bg-gray-50/80 p-4 shadow-xs md:max-w-sm dark:border-white/10 dark:bg-white/5">
             <Avatar
               name={tutorName}
               src={tutorAvatar}
               userRole="tutor"
               size={48}
-              className="ring-2 ring-purple-500/30"
+              className="shrink-0 ring-2 ring-purple-500/30"
             />
-            <div className="pr-3">
-              <span className="inline-block rounded-full bg-purple-50 px-2.5 py-0.5 text-[10px] font-black tracking-wider text-purple-600 uppercase dark:bg-purple-500/10 dark:text-purple-300">
-                Active Tutor
-              </span>
-              <p className="mt-0.5 text-xs font-medium text-gray-400 dark:text-gray-500">
-                Online session ready
-              </p>
-            </div>
+            {/* Available or not, like a Slack status: nobody can book an
+                unavailable tutor. */}
+            <TutorStatusControl tutorId={userId} />
           </div>
         </div>
       </div>

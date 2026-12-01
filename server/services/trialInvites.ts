@@ -272,6 +272,8 @@ export async function sendTrialInvite(
     const error =
       'No email address for this parent. Add one, or share the link on WhatsApp.'
     await recordOutcome(booking.id, { status: 'skipped', error })
+    // The tutor still hears about it.
+    await sendTutorCopy(booking, { legacyFirstInvite: false })
     return { status: 'skipped', to: null, error }
   }
 
@@ -290,36 +292,14 @@ export async function sendTrialInvite(
     )
   }
 
-  const data: TrialEmailData = {
-    parentName: booking.parent_name,
-    studentName: booking.student_name,
-    studentGrade: booking.student_grade,
-    programLabel: invite.programLabel,
-    tutorName: invite.tutor.name,
-    start: invite.start,
-    end: invite.end,
-    joinUrl: publicJoinUrl(invite),
-    roomCode: invite.roomCode,
-    familyTimeZone: invite.familyTimeZone,
-    tutorTimeZone: invite.tutor.timeZone,
-  }
-  const calendar = (url: string, title: string) => ({
-    filename: 'trial-class.ics',
-    content: trialCalendarFile({
-      uid: `trial-${booking.id}`,
-      start: invite.start,
-      end: invite.end,
-      title,
-      description: `Join the class: ${url}`,
-      url,
-    }),
-  })
-
+  const data = emailData(booking, invite)
   try {
     await sendEmail({
       to,
       ...trialInviteEmail(data),
-      calendar: calendar(
+      calendar: calendarFor(
+        booking,
+        invite,
         data.joinUrl,
         `${booking.student_name}'s trial class · Tech Talk Hub`,
       ),
@@ -332,32 +312,178 @@ export async function sendTrialInvite(
       error instanceof Error ? error.message : 'The email didn’t send.'
     console.error(`Trial invite ${booking.id} failed:`, reason)
     await recordOutcome(booking.id, { status: 'failed', error: reason })
+    // A bad family address doesn't keep the tutor in the dark.
+    await sendTutorCopy(booking, { invite, legacyFirstInvite: false })
     return { status: 'failed', to, error: reason }
   }
   await recordOutcome(booking.id, { status: 'sent' })
 
-  // The tutor's copy goes with the first invite only. A failure here doesn't
-  // undo the family's invite.
-  if (booking.invite_email_status !== 'sent' && invite.tutor.email) {
+  // A failure here doesn't undo the family's invite.
+  await sendTutorCopy(booking, {
+    invite,
+    legacyFirstInvite: booking.invite_email_status !== 'sent',
+  })
+
+  return { status: 'sent', to, error: null }
+}
+
+function emailData(booking: BookingRow, invite: TrialInvite): TrialEmailData {
+  return {
+    parentName: booking.parent_name,
+    studentName: booking.student_name,
+    studentGrade: booking.student_grade,
+    programLabel: invite.programLabel,
+    tutorName: invite.tutor.name,
+    start: invite.start,
+    end: invite.end,
+    joinUrl: publicJoinUrl(invite),
+    roomCode: invite.roomCode,
+    familyTimeZone: invite.familyTimeZone,
+    tutorTimeZone: invite.tutor.timeZone,
+  }
+}
+
+function calendarFor(
+  booking: BookingRow,
+  invite: TrialInvite,
+  url: string,
+  title: string,
+) {
+  return {
+    filename: 'trial-class.ics',
+    content: trialCalendarFile({
+      uid: `trial-${booking.id}`,
+      start: invite.start,
+      end: invite.end,
+      title,
+      description: `Join the class: ${url}`,
+      url,
+    }),
+  }
+}
+
+/**
+ * Takes the tutor's email for this booking, so the dashboard and the sweep
+ * never both send it. 'unsupported': migration 20261201120000 (which adds
+ * trial_bookings.tutor_email_sent_at) isn't applied yet.
+ */
+async function claimTutorEmail(
+  bookingId: string,
+): Promise<'claimed' | 'taken' | 'unsupported'> {
+  const { data, error } = await supabase
+    .from('trial_bookings')
+    .update({ tutor_email_sent_at: new Date().toISOString() })
+    .eq('id', bookingId)
+    .is('tutor_email_sent_at', null)
+    .select('id')
+  if (error) {
+    if (/tutor_email_sent_at/.test(error.message)) return 'unsupported'
+    throw new Error(`Couldn’t update the booking: ${error.message}`)
+  }
+  return Array.isArray(data) && data.length === 1 ? 'claimed' : 'taken'
+}
+
+/**
+ * Emails the tutor their copy of the trial (their own time, the host link),
+ * once per booking and tutor, whether or not the family has an email address.
+ * Before the migration it only goes with the family's first invite
+ * (`legacyFirstInvite`), as it used to. Never throws: the family's invite
+ * matters more.
+ */
+async function sendTutorCopy(
+  booking: BookingRow,
+  {
+    invite: loaded,
+    legacyFirstInvite,
+  }: { invite?: TrialInvite; legacyFirstInvite: boolean },
+): Promise<void> {
+  try {
+    if (!mailerReady().ready) return
+    const invite = loaded ?? (await loadTrialInvite(booking))
+    if (invite.end.getTime() <= Date.now()) return
+    const claim = await claimTutorEmail(booking.id)
+    if (claim === 'taken') return
+    if (claim === 'unsupported' && !legacyFirstInvite) return
+    // Claimed with no address to send to: nothing more to do for it.
+    if (!invite.tutor.email) return
+
     const url = hostUrl(invite.roomCode)
     try {
       await sendEmail({
         to: invite.tutor.email,
-        ...tutorTrialEmail({ ...data, tutorUrl: url, notes: booking.notes }),
-        calendar: calendar(
+        ...tutorTrialEmail({
+          ...emailData(booking, invite),
+          tutorUrl: url,
+          notes: booking.notes,
+        }),
+        calendar: calendarFor(
+          booking,
+          invite,
           url,
           `Trial: ${booking.student_name} · Tech Talk Hub`,
         ),
       })
     } catch (error) {
+      // Email not set up yet: send it once it is. Other failures (a bad
+      // address) aren't retried every minute.
+      if (error instanceof MailerConfigError && claim === 'claimed') {
+        await supabase
+          .from('trial_bookings')
+          .update({ tutor_email_sent_at: null })
+          .eq('id', booking.id)
+      }
+      throw error
+    }
+  } catch (error) {
+    // No classroom yet, removed, etc. (TrialInviteError): the sweep retries.
+    if (!(error instanceof TrialInviteError)) {
       console.error(
         `Tutor email for trial ${booking.id} failed:`,
         error instanceof Error ? error.message : error,
       )
     }
   }
+}
 
-  return { status: 'sent', to, error: null }
+/**
+ * Tutors not emailed yet about an upcoming trial: bookings whose family has
+ * no email, and trials moved to them from another tutor.
+ */
+async function sendPendingTutorEmails(): Promise<void> {
+  const { data, error } = await supabase
+    .from('trial_bookings')
+    .select('id, calendar_events!inner(start_time)')
+    .is('removed_at', null)
+    .eq('status', 'scheduled')
+    .eq('uses_classroom', true)
+    .is('tutor_email_sent_at', null)
+    .gt('calendar_events.start_time', new Date().toISOString())
+    .order('created_at', { ascending: true })
+    .limit(20)
+  if (error) {
+    // Before migration 20261201120000 the column doesn't exist.
+    if (!/tutor_email_sent_at/.test(error.message)) {
+      console.error('Tutor email sweep:', error.message)
+    }
+    return
+  }
+  const rows: { id: string }[] = data ?? []
+  for (const row of rows) {
+    try {
+      // One at a time on purpose: SMTP providers throttle bursts.
+      // oxlint-disable-next-line eslint/no-await-in-loop -- see above
+      const booking = await loadBooking(row.id)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- see above
+      await sendTutorCopy(booking, { legacyFirstInvite: false })
+    } catch (sweepError) {
+      if (!(sweepError instanceof TrialInviteError)) {
+        console.error(
+          `Tutor email ${row.id}:`,
+          sweepError instanceof Error ? sweepError.message : sweepError,
+        )
+      }
+    }
+  }
 }
 
 /**
@@ -404,4 +530,7 @@ export async function sendPendingTrialInvites(): Promise<void> {
       }
     }
   }
+
+  // Then the tutors the invites above didn't cover.
+  await sendPendingTutorEmails()
 }
