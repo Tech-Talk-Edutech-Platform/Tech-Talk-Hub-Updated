@@ -24,6 +24,14 @@ export const createQueryClient = () =>
   })
 
 export const queryKeys = {
+  availability: {
+    all: ['availability'] as const,
+    /** One tutor's unavailable periods, or every tutor's ('all'). */
+    periods: (tutorId: string) => ['availability', 'periods', tutorId] as const,
+  },
+  notifications: {
+    mine: (userId: string) => ['notifications', userId] as const,
+  },
   classAlerts: {
     all: ['class-alerts'] as const,
     inbox: (includeResolved: boolean) =>

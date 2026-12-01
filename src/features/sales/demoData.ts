@@ -13,6 +13,7 @@ import type {
   TrialBooking,
   TrialSlot,
   TrialStatus,
+  TutorClass,
   WhatsAppMessage,
 } from './types'
 import { demoRoomCode, familyJoinUrl } from './trialInvites'
@@ -448,10 +449,30 @@ export function buildDemoData(now = new Date()): SalesDemoData {
     })
   }
 
+  // The tutors' other classes, between their open slots.
+  const tutorClasses: TutorClass[] = []
+  for (let dayOffset = 0; dayOffset <= 14; dayOffset += 1) {
+    const day = new Date(today.getTime() + dayOffset * DAY)
+    const weekend = day.getDay() === 0 || day.getDay() === 6
+    for (const mentor of DEMO_MENTORS) {
+      if (random() < 0.5) continue
+      const start = new Date(day)
+      start.setHours(weekend ? 13 : 15, 0, 0, 0)
+      tutorClasses.push({
+        id: nextId('class'),
+        mentorId: mentor.id,
+        start: start.toISOString(),
+        end: new Date(start.getTime() + HOUR).toISOString(),
+        title: 'Booked class',
+      })
+    }
+  }
+
   return {
     mentors: [...DEMO_MENTORS],
     reps: [...DEMO_SALES_REPS],
     slots,
+    tutorClasses,
     leads: leads.toSorted(
       (a, b) =>
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),

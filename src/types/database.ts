@@ -2416,6 +2416,7 @@ export type Database = {
           status: string
           student_grade: string
           student_name: string
+          tutor_email_sent_at: string | null
           updated_at: string
           uses_classroom: boolean
         }
@@ -2446,6 +2447,7 @@ export type Database = {
           status?: string
           student_grade: string
           student_name: string
+          tutor_email_sent_at?: string | null
           updated_at?: string
           uses_classroom?: boolean
         }
@@ -2476,6 +2478,7 @@ export type Database = {
           status?: string
           student_grade?: string
           student_name?: string
+          tutor_email_sent_at?: string | null
           updated_at?: string
           uses_classroom?: boolean
         }
@@ -2682,6 +2685,44 @@ export type Database = {
             columns: ['note_id']
             isOneToOne: false
             referencedRelation: 'notes'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      tutor_unavailability: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          ends_at: string | null
+          id: string
+          note: string | null
+          starts_at: string
+          tutor_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          note?: string | null
+          starts_at?: string
+          tutor_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          note?: string | null
+          starts_at?: string
+          tutor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'tutor_unavailability_tutor_id_fkey'
+            columns: ['tutor_id']
+            isOneToOne: false
+            referencedRelation: 'users'
             referencedColumns: ['id']
           },
         ]
@@ -3125,6 +3166,10 @@ export type Database = {
         Args: { p_attempt_id: string; p_feedback?: string; p_marks: Json }
         Returns: number
       }
+      mark_notifications_read: {
+        Args: { p_ids?: string[] }
+        Returns: number
+      }
       mark_whatsapp_sent: {
         Args: { p_message_id: string }
         Returns: {
@@ -3413,6 +3458,16 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      sales_tutor_calendar: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          end_time: string
+          event_id: string
+          start_time: string
+          title: string
+          tutor_id: string
+        }[]
+      }
       save_exam_answer: {
         Args: {
           p_answer: string
@@ -3463,6 +3518,22 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      set_tutor_available: {
+        Args: { p_id?: string; p_tutor?: string }
+        Returns: number
+      }
+      set_tutor_unavailable: {
+        Args: {
+          p_ends_at?: string
+          p_note?: string
+          p_starts_at?: string
+          p_tutor?: string
+        }
+        Returns: {
+          booked: number
+          id: string
+        }[]
+      }
       share_dashboard_report: { Args: { p_report: string }; Returns: string }
       start_exam: { Args: { p_exam_id: string }; Returns: Json }
       student_can_see_recording: {
@@ -3506,6 +3577,9 @@ export type Database = {
           mentor_id: string
           slot_id: string
           time_zone: string
+          unavailable: boolean
+          unavailable_note: string
+          unavailable_until: string
         }[]
       }
       update_my_profile: {

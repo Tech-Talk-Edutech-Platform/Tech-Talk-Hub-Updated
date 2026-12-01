@@ -47,6 +47,19 @@ export type TrialSlot = {
   bookingId: string | null
 }
 
+/**
+ * A booked session on a tutor's calendar: a trial or any other class. The
+ * booking area shows these filled in, beside the open slots.
+ */
+export type TutorClass = {
+  id: string
+  mentorId: string
+  start: string
+  end: string
+  /** "Trial: Ruth", or "Booked class" for a tutor's other classes. */
+  title: string
+}
+
 export const BOOKING_SOURCES = [
   'sales_call',
   'whatsapp',
@@ -216,6 +229,11 @@ export type SalesSnapshot = {
   reps: SalesRep[]
   /** Upcoming one-hour sessions, open (`bookingId` null) or booked. */
   slots: TrialSlot[]
+  /**
+   * Booked sessions on the tutors' calendars (trials and other classes) over
+   * the same days. Empty where the database can't list them yet.
+   */
+  tutorClasses: TutorClass[]
   leads: Lead[]
   /** Every booking, removed ones included (`removal` set). */
   bookings: TrialBooking[]
@@ -251,6 +269,15 @@ export type TutorAvailability = {
   /** A class of theirs is within 15 minutes of it. */
   busy: boolean
   timeZone: string
+  /**
+   * They set themselves unavailable then (like a Slack status): they can't
+   * be booked, whatever their calendar says.
+   */
+  unavailable: boolean
+  /** When that ends; null: until they turn it back on. */
+  unavailableUntil: string | null
+  /** Their status text, e.g. "In a workshop". */
+  unavailableNote: string | null
 }
 
 /**

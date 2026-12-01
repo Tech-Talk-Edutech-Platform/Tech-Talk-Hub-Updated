@@ -28,6 +28,7 @@ import {
   AlertTriangle,
   ExternalLink,
   Trash2,
+  CircleSlash,
 } from 'lucide-react'
 import { toast, Toaster } from 'react-hot-toast'
 import '../../../src/fullcalendar.css'
@@ -39,6 +40,18 @@ import { sendWaitingInvites } from '../../lib/sendWaitingInvites'
 import { TrialBookingDetails } from './shared/TrialBookingDetails'
 import { TrialQueueTutorPicker } from './shared/TrialQueueTutorPicker'
 import { requestedTimeLabel } from './shared/trialQueueTimes'
+import {
+  useSetAvailable,
+  useUnavailablePeriods,
+} from '../../features/availability/api'
+import { TutorStatusControl } from '../../features/availability/TutorStatusControl'
+import {
+  currentPeriod,
+  periodCovering,
+  untilText,
+  type UnavailablePeriod,
+} from '../../features/availability/tutorStatus'
+import { browserTimeZone } from '../../lib/timeZones'
 
 type AppUser = Tables<'users'>
 type Lead = Tables<'leads'>
@@ -69,6 +82,9 @@ const NO_EVENTS: CalendarEvent[] = []
 const NO_ATTENDANCE: Attendance[] = []
 const NO_REQUESTS: BookingRequest[] = []
 const NO_RESOURCES: ClassResource[] = []
+const NO_PERIODS: UnavailablePeriod[] = []
+/** How far ahead "until I turn it back on" is shaded on the calendar. */
+const OPEN_ENDED_DAYS = 120
 
 const displayName = (u: AppUser | null | undefined): string => {
   if (!u) return 'Unknown user'
@@ -443,6 +459,12 @@ export default function GlobalScheduleView({
   const admin = isAdmin(role)
   const tutor = role === 'tutor'
   const student = role === 'student'
+  // Times tutors said they can't teach: everyone's for admins, their own for
+  // a tutor. Open slots inside them are paused.
+  const periodsQuery = useUnavailablePeriods(
+    admin ? 'all' : tutor ? (authUser?.id ?? null) : null,
+  )
+  const periods = periodsQuery.data ?? NO_PERIODS
   const tutors = useMemo(
     () => users.filter((u) => u.role === 'tutor' && u.is_active !== false),
     [users],
@@ -542,16 +564,28 @@ export default function GlobalScheduleView({
     [calendarEvents, canSeeEvent],
   )
   const fullCalendarEvents = useMemo(
-    () =>
-      visibleEvents.map((event) => {
+    () => [
+      ...visibleEvents.map((event) => {
         const tutorName = displayName(findUser(event.tutor_id))
         const attendees = attendanceByEvent[event.id] || []
         const isFree = isFreeSlot(event)
-        const title = isFree
-          ? `Available · ${tutorName}`
-          : event.title || event.class_type || 'Class'
+        const paused =
+          isFree &&
+          event.tutor_id !== null &&
+          periodCovering(
+            periods,
+            event.tutor_id,
+            new Date(event.start_time).getTime(),
+            new Date(event.end_time).getTime(),
+          ) !== null
+        const title = paused
+          ? `Paused (unavailable) · ${tutorName}`
+          : isFree
+            ? `Available · ${tutorName}`
+            : event.title || event.class_type || 'Class'
         let color = '#4f46e5'
-        if (isFree) color = '#0d9488'
+        if (paused) color = '#94a3b8'
+        else if (isFree) color = '#0d9488'
         else if (event.booking_status === 'pending') color = '#d97706'
         else if (event.session_status === 'completed') color = '#64748b'
         else if (event.class_type === 'trial') color = '#db2777'
@@ -568,7 +602,22 @@ export default function GlobalScheduleView({
           },
         }
       }),
-    [visibleEvents, findUser, attendanceByEvent],
+      // Unavailable time, shaded behind everything else.
+      ...periods.map((period) => {
+        const who = admin ? ` · ${displayName(findUser(period.tutorId))}` : ''
+        return {
+          id: `unavailable-${period.id}`,
+          title: `Unavailable${who}${period.note ? ` · ${period.note}` : ''}`,
+          start: period.startsAt,
+          end:
+            period.endsAt ??
+            new Date(now + OPEN_ENDED_DAYS * 86_400_000).toISOString(),
+          display: 'background',
+          backgroundColor: '#94a3b8',
+        }
+      }),
+    ],
+    [visibleEvents, findUser, attendanceByEvent, periods, admin, now],
   )
 
   const unassignedLeads = useMemo(
@@ -668,6 +717,20 @@ export default function GlobalScheduleView({
       if (error) throw error
       setShowAvailability(false)
       setAvailabilityStart('')
+      if (
+        authUser &&
+        periodCovering(
+          periods,
+          authUser.id,
+          start.getTime(),
+          start.getTime() + 3_600_000,
+        )
+      ) {
+        toast(
+          'You’re set as unavailable then, so this slot stays paused until you’re available again.',
+          { icon: '⏸️', duration: 8000 },
+        )
+      }
     }, 'One-hour availability slot created. A 15-minute break is enforced.')
 
   const requestBooking = (event: CalendarEvent) =>
@@ -1124,6 +1187,12 @@ export default function GlobalScheduleView({
               <span className="flex items-center gap-1">
                 <i className="h-2.5 w-2.5 rounded-full bg-amber-600" /> Pending
               </span>
+              {(admin || tutor) && (
+                <span className="flex items-center gap-1">
+                  <i className="h-2.5 w-2.5 rounded-full bg-slate-400" />{' '}
+                  Unavailable
+                </span>
+              )}
             </div>
           </div>
           <div
@@ -1229,7 +1298,8 @@ export default function GlobalScheduleView({
                 className="mb-3 text-xs text-slate-500"
               >
                 Families pick any time. Book the tutor who has an open slot, or
-                any tutor who is free then.
+                any tutor who is free then. Tutors who set themselves
+                unavailable can’t be booked.
               </p>
               {leadId && (
                 <button
@@ -1299,6 +1369,18 @@ export default function GlobalScheduleView({
             </Panel>
           )}
 
+          {admin && tutors.length > 0 && (
+            <Panel title="Tutor status" icon={CircleSlash}>
+              <TutorStatusList tutors={tutors} periods={periods} now={now} />
+            </Panel>
+          )}
+
+          {tutor && authUser && (
+            <Panel title="Your status" icon={CircleSlash}>
+              <TutorStatusControl tutorId={authUser.id} />
+            </Panel>
+          )}
+
           {tutor && (
             <Panel title="Tutor availability" icon={Clock3}>
               <div className="space-y-2 text-sm">
@@ -1337,6 +1419,13 @@ export default function GlobalScheduleView({
               {!admin && (
                 <li>
                   • You only see your own classes. Admins see the full schedule.
+                </li>
+              )}
+              {tutor && (
+                <li>
+                  • Can’t teach for a while? Set yourself unavailable: nobody
+                  can book you then, and your open slots come back when you’re
+                  available.
                 </li>
               )}
               {student && !profile?.assigned_tutor_id && (
@@ -1867,6 +1956,77 @@ export default function GlobalScheduleView({
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * Admins: who is available right now, who isn't and until when. An admin can
+ * set a tutor back to available (say, a tutor who forgot to).
+ */
+function TutorStatusList({
+  tutors,
+  periods,
+  now,
+}: {
+  tutors: readonly AppUser[]
+  periods: readonly UnavailablePeriod[]
+  now: number
+}) {
+  const [zone] = useState(browserTimeZone)
+  const setAvailable = useSetAvailable()
+  const rows = tutors
+    .map((tutor) => ({ tutor, away: currentPeriod(periods, tutor.id, now) }))
+    .toSorted(
+      (a, b) =>
+        Number(b.away !== null) - Number(a.away !== null) ||
+        displayName(a.tutor).localeCompare(displayName(b.tutor)),
+    )
+  return (
+    <ul className="space-y-2">
+      {rows.map(({ tutor, away }) => (
+        <li key={tutor.id} className="flex items-start gap-2 text-sm">
+          <span
+            aria-hidden
+            className={`mt-1.5 size-2 shrink-0 rounded-full ${
+              away ? 'bg-rose-500' : 'bg-emerald-500'
+            }`}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-bold text-slate-900 dark:text-white">
+              {displayName(tutor)}
+            </p>
+            <p className="text-xs text-slate-500">
+              {away
+                ? `Unavailable ${untilText(away.endsAt, zone, now, 'they')}${
+                    away.note ? ` · ${away.note}` : ''
+                  }`
+                : 'Available'}
+            </p>
+          </div>
+          {away && (
+            <button
+              type="button"
+              disabled={setAvailable.isPending}
+              onClick={() =>
+                setAvailable.mutate(
+                  { tutorId: tutor.id },
+                  {
+                    onSuccess: () =>
+                      toast.success(
+                        `${displayName(tutor)} is available again.`,
+                      ),
+                    onError: (error) => toast.error(getErrorMessage(error)),
+                  },
+                )
+              }
+              className="shrink-0 rounded-lg px-2 py-1 text-xs font-extrabold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:text-indigo-300 dark:hover:bg-white/10"
+            >
+              Set available
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
   )
 }
 

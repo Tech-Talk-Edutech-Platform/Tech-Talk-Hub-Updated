@@ -14,7 +14,7 @@ const PAGE_INTRO: Record<SalesView, string> = {
   dashboard: 'Your trials, sales and follow-ups this month.',
   parents:
     'Everyone to reach out to. Message or call them, then book a trial once you know about their child.',
-  book: 'Pick a day and shift, choose a tutor’s open session, then add the student and their parent.',
+  book: 'Pick a tutor’s free slot on the calendar, then add the student and their parent.',
   bookings: 'Your trials and what happened next.',
   whatsapp: 'Messages to your parents and their replies.',
 }

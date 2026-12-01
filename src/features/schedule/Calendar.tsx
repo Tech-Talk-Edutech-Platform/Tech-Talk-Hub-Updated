@@ -337,6 +337,7 @@ import type { Database, Tables } from '../../types/database'
 import { categoryForGrade } from '../sales/gradeCategories'
 import { queryKeys } from '../../lib/queryClient'
 import { sendWaitingInvites } from '../../lib/sendWaitingInvites'
+import { tutorColor as getTutorColor } from '../../lib/tutorColors'
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, X } from 'lucide-react'
 import { toast, Toaster } from 'react-hot-toast'
@@ -395,24 +396,6 @@ const EMPTY_SCHEDULE: ScheduleData = {
   students: [],
   trialLeads: [],
   events: [],
-}
-
-const TUTOR_COLORS = [
-  '#eab308',
-  '#3b82f6',
-  '#10b981',
-  '#8b5cf6',
-  '#ee692c',
-  '#f472b6',
-] as const
-
-function getTutorColor(id: string | null): string {
-  return id
-    ? TUTOR_COLORS[
-        id.split('').reduce((a, c) => a + c.charCodeAt(0), 0) %
-          TUTOR_COLORS.length
-      ]
-    : TUTOR_COLORS[0]
 }
 
 async function loadSchedule(viewer: Viewer): Promise<ScheduleData> {

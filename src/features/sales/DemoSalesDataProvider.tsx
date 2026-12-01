@@ -50,6 +50,10 @@ function demoAvailability(
       slotId: open?.id ?? null,
       busy,
       timeZone: mentor.timeZone,
+      // The preview's tutors are always available.
+      unavailable: false,
+      unavailableUntil: null,
+      unavailableNote: null,
     }
   })
 }

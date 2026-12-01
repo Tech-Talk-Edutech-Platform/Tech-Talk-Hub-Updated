@@ -323,3 +323,59 @@
   --fc-list-event-hover-bg-color: rgb(255 255 255 / 0.05);
   color: inherit;
 }
+
+/* --- Sales booking area (TutorSlotCalendar): tutors' calendars as the tutors
+ * see them. A free slot is an empty box with the tutor's colour down its
+ * side and can be clicked; a booked session is filled in and can't. */
+.tt-booking-calendar .fc .fc-toolbar {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.tt-booking-calendar .fc-event.tt-free-slot {
+  cursor: pointer;
+  transition: box-shadow 150ms ease;
+}
+.tt-booking-calendar .fc-event.tt-free-slot:hover {
+  box-shadow: 0 0 0 2px rgb(124 58 237 / 0.45) !important;
+}
+.tt-booking-calendar .fc-event.tt-free-slot:focus-visible {
+  outline: 2px solid #7c3aed;
+  outline-offset: 1px;
+}
+.tt-booking-calendar .fc-event.tt-booked-slot {
+  cursor: default;
+}
+.dark .tt-booking-calendar .fc-event.tt-free-slot {
+  background-color: #1e293b !important;
+}
+.dark .tt-booking-calendar .fc-event.tt-free-slot .fc-event-main {
+  color: #e2e8f0 !important;
+}
+.dark .tt-booking-calendar .fc-col-header-cell-cushion {
+  color: #e2e8f0 !important;
+}
+/* The shared calendar rules above are light-only (!important): dark versions
+ * for the booking calendar. */
+.dark .tt-booking-calendar .fc-theme-standard td,
+.dark .tt-booking-calendar .fc-theme-standard th {
+  border-color: rgb(255 255 255 / 0.08) !important;
+}
+.dark .tt-booking-calendar .fc-day-today {
+  background-color: rgb(168 85 247 / 0.12) !important;
+}
+.dark .tt-booking-calendar .fc-timegrid-slot-label-cushion {
+  color: #94a3b8 !important;
+}
+.dark .tt-booking-calendar .fc-button-primary {
+  background-color: transparent !important;
+  border-color: rgb(255 255 255 / 0.15) !important;
+  color: #cbd5e1 !important;
+}
+.dark .tt-booking-calendar .fc-button-primary:hover {
+  background-color: rgb(255 255 255 / 0.06) !important;
+}
+.dark .tt-booking-calendar .fc-button-active {
+  background-color: #e2e8f0 !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}

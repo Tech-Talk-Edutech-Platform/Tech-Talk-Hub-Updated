@@ -5,7 +5,14 @@ import { supabase } from '../../../supabase'
 import { categoryForGrade } from '../../../features/sales/gradeCategories'
 import { useNow } from '../../../hooks/useNow'
 import { sendWaitingInvites } from '../../../lib/sendWaitingInvites'
-import { clockIn, sameClock, zoneOr, zonePlace } from '../../../lib/timeZones'
+import {
+  browserTimeZone,
+  clockIn,
+  sameClock,
+  zoneOr,
+  zonePlace,
+} from '../../../lib/timeZones'
+import { untilText } from '../../../features/availability/tutorStatus'
 import type { Tables } from '../../../types/database'
 import { requestedStartOf, type QueueLead } from './trialQueueTimes'
 
@@ -16,6 +23,9 @@ type Availability = {
   slot_id: string | null
   busy: boolean
   time_zone: string
+  /** Missing before migration 20261201120000. */
+  unavailable?: boolean
+  unavailable_until?: string | null
 }
 
 /**
@@ -45,6 +55,7 @@ export function TrialQueueTutorPicker({
   const program = categoryForGrade(lead.grade ?? '')
   const studentName = lead.student_name?.trim() ?? ''
   const family = zoneOr(lead.time_zone)
+  const [viewerZone] = useState(browserTimeZone)
 
   useEffect(() => {
     if (!open || start === null) return undefined
@@ -92,21 +103,25 @@ export function TrialQueueTutorPicker({
     .flatMap((tutor) => {
       const row = byTutor.get(tutor.id)
       if (!row) return []
-      const status = row.slot_id
-        ? 'open slot'
-        : row.busy
-          ? 'in a class'
-          : 'free'
+      // They set themselves unavailable then: not bookable.
+      const away = row.unavailable === true
+      const status = away
+        ? `unavailable ${untilText(row.unavailable_until ?? null, viewerZone, now, 'they')}`
+        : row.slot_id
+          ? 'open slot'
+          : row.busy
+            ? 'in a class'
+            : 'free'
       const theirs =
-        start !== null && !sameClock(start, row.time_zone, family)
+        !away && start !== null && !sameClock(start, row.time_zone, family)
           ? ` · ${clockIn(start, row.time_zone)} ${zonePlace(row.time_zone)}`
           : ''
       return [
         {
           id: tutor.id,
-          busy: row.busy && !row.slot_id,
+          busy: away || (row.busy && !row.slot_id),
           label: `${tutor.full_name?.trim() || 'Tutor'} (${status}${theirs})`,
-          rank: row.slot_id ? 0 : row.busy ? 2 : 1,
+          rank: away ? 3 : row.slot_id ? 0 : row.busy ? 2 : 1,
         },
       ]
     })
