@@ -81,6 +81,9 @@ export function BadgeCelebration({ award }: BadgeCelebrationProps) {
           <p className="text-[18px] leading-6 font-bold text-ink">
             {award.name}
           </p>
+          <p className="mt-1 rounded-full bg-brand/10 px-2.5 py-0.5 text-[12.5px] font-bold text-brand tabular-nums">
+            +50 XP
+          </p>
         </div>
       </div>
     </>

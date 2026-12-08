@@ -124,6 +124,60 @@ export const openApiDocument: OpenApiDocument = {
         },
       },
     },
+    '/api/ai/status': {
+      get: {
+        operationId: 'aiStatus',
+        tags: ['Classroom'],
+        summary: 'Is the AI helper on?',
+        description:
+          'True once ANTHROPIC_API_KEY is set on the server. Until then the Need help bot uses its built-in answers and the student helper says it isn’t switched on.',
+        responses: {
+          '200': json(
+            {
+              type: 'object',
+              required: ['configured'],
+              properties: { configured: { type: 'boolean', example: false } },
+            },
+            'Whether the AI helper can answer.',
+          ),
+        },
+      },
+    },
+    '/api/ai/chat': {
+      post: {
+        operationId: 'aiChat',
+        tags: ['Classroom'],
+        summary: 'One reply from the classroom AI helper',
+        description:
+          '`help`: the tutors’ Need help bot, for the class’s tutor or an admin; `handoff` is true when the admin team should take the question. `student`: hints (not full answers) for anyone in a class that hasn’t ended; guests may call it without signing in. Uses Claude (claude-opus-5-5).\n\nRate limit: 20 requests per minute per IP.',
+        security: [{ supabaseAuth: [] }, {}],
+        requestBody: body('AiChatRequest'),
+        responses: {
+          '200': json(
+            {
+              type: 'object',
+              required: ['reply', 'handoff'],
+              properties: {
+                reply: { type: 'string' },
+                handoff: { type: 'boolean', example: false },
+              },
+            },
+            'The reply.',
+          ),
+          '400': error('mode, roomId or messages is missing or invalid.'),
+          '403': error(
+            'Need help asked by someone who isn’t the class’s tutor or an admin.',
+          ),
+          '404': error('No class uses this class ID.'),
+          '410': error('The class has ended.'),
+          '429': response('TooManyRequests'),
+          '502': error('Claude couldn’t answer.'),
+          '503': error(
+            'ANTHROPIC_API_KEY isn’t set (configured: false), or the classroom tables aren’t set up.',
+          ),
+        },
+      },
+    },
     '/api/classroom/end': {
       post: {
         operationId: 'classroomEnd',
@@ -922,6 +976,28 @@ export const openApiDocument: OpenApiDocument = {
           },
           token: { type: 'string', description: 'LiveKit access token.' },
           role: { type: 'string', enum: ['participant', 'host'] },
+        },
+      },
+      AiChatRequest: {
+        type: 'object',
+        required: ['mode', 'roomId', 'messages'],
+        properties: {
+          mode: { type: 'string', enum: ['help', 'student'] },
+          roomId: { ...IDENTIFIER, example: '50813276' },
+          messages: {
+            type: 'array',
+            maxItems: 20,
+            description:
+              'The conversation so far, oldest first, ending with the question.',
+            items: {
+              type: 'object',
+              required: ['role', 'text'],
+              properties: {
+                role: { type: 'string', enum: ['user', 'assistant'] },
+                text: { type: 'string', maxLength: 2000 },
+              },
+            },
+          },
         },
       },
       ClassroomEndRequest: {

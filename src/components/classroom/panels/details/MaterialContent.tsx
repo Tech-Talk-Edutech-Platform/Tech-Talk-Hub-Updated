@@ -1,5 +1,6 @@
 import { ArrowUpRight, OctagonX } from 'lucide-react'
 import type { ClassMaterial } from '../../../../types/classroom'
+import { PlayLinkButton } from '../../ui/PlayLinkButton'
 
 type MaterialContentProps = {
   material: ClassMaterial
@@ -113,6 +114,7 @@ export function MaterialContent({
                           className="ml-0.5 inline"
                         />
                       </a>
+                      <PlayLinkButton href={item.href} />
                     </span>
                   ))}
                   {row.note && <p className="mt-1 text-muted">{row.note}</p>}

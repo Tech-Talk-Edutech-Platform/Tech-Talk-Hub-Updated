@@ -13,6 +13,7 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@supabase/supabase-js": "^2.107.0",
     "africastalking": "^0.7.9",
     "cors": "^2.8.6",

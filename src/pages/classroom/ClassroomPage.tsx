@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -68,6 +68,7 @@ import {
   saveBadgeAward,
   saveHelpRequest,
   saveProject,
+  submitOwnProject,
   saveRecording,
   saveSessionEnd,
 } from '../../lib/classroom/repository'
@@ -85,11 +86,24 @@ import type {
   GivenBadge,
   MediaControl,
   MenuAction,
+  MovedClass,
   PanelName,
   Participant,
   SubmittedProject,
   ToolbarMenu,
 } from '../../types/classroom'
+import {
+  PlayLinkContext,
+  videoEmbed,
+  type VideoEmbed,
+} from '../../lib/classroom/videoEmbed'
+import { VideoPlayer } from '../../components/classroom/stage/VideoPlayer'
+import { askClassroomAi } from '../../lib/classroom/ai'
+import { StudentAiHelper } from '../../components/classroom/help/StudentAiHelper'
+import {
+  MyProjectModal,
+  type MyProjectDraft,
+} from '../../components/classroom/modals/MyProjectModal'
 import { EVERYONE } from '../../types/classroom'
 
 const CELEBRATION_MS = 3200
@@ -306,6 +320,39 @@ function RoomMessage({ title, action, children }: RoomMessageProps) {
 }
 
 /** Where "Back to dashboard" goes: the page listing this person's classes. */
+const movedKey = (roomId: string) => `tth-room-moved:${roomId}`
+
+/** The host's own "moved to Zoom" for this room, kept across a reload. */
+function readMoved(roomId: string): MovedClass | null {
+  try {
+    const saved: unknown = JSON.parse(
+      sessionStorage.getItem(movedKey(roomId)) ?? 'null',
+    )
+    if (
+      typeof saved === 'object' &&
+      saved !== null &&
+      'platformId' in saved &&
+      typeof saved.platformId === 'string' &&
+      'url' in saved &&
+      typeof saved.url === 'string'
+    ) {
+      return { platformId: saved.platformId, url: saved.url }
+    }
+  } catch {
+    // Unreadable: the class is in this room.
+  }
+  return null
+}
+
+function saveMoved(roomId: string, moved: MovedClass | null) {
+  try {
+    if (moved) sessionStorage.setItem(movedKey(roomId), JSON.stringify(moved))
+    else sessionStorage.removeItem(movedKey(roomId))
+  } catch {
+    // Private mode: the move lasts until this page reloads.
+  }
+}
+
 const DASHBOARD_CLASSES_VIEW: Record<string, string> = {
   student: 'classroom',
   tutor: 'classrooms',
@@ -405,8 +452,27 @@ function LiveClassroom({ data }: { data: ClassroomData }) {
   const [modalKey, setModalKey] = useState(0)
   const [toolbarMenu, setToolbarMenu] = useState<ToolbarMenu | null>(null)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [aiHelperOpen, setAiHelperOpen] = useState(false)
   const [hand, setHand] = useState(false)
-  const [platformId, setPlatformId] = useState(BUILT_IN_PLATFORM.id)
+  // Where the class runs when it isn't this room. The host's own move is kept
+  // across a reload; everyone else hears it from the host.
+  const [moved, setMovedState] = useState(() => readMoved(classroomId))
+  const [remoteMoved, setRemoteMoved] = useState<MovedClass | null>(null)
+  const setMoved = (next: MovedClass | null) => {
+    setMovedState(next)
+    saveMoved(classroomId, next)
+  }
+  const activeMove = teacherMode ? moved : remoteMoved
+  // A YouTube or Drive video playing over the stage.
+  const [playing, setPlaying] = useState<{
+    embed: VideoEmbed
+    sharedBy: string | null
+  } | null>(null)
+  const [sharingVideo, setSharingVideo] = useState(false)
+  const playLink = useCallback(
+    (embed: VideoEmbed) => setPlaying({ embed, sharedBy: null }),
+    [],
+  )
   const [selectedStudentId, setSelectedStudentId] = useState(
     students[0]?.id ?? null,
   )
@@ -526,6 +592,34 @@ function LiveClassroom({ data }: { data: ClassroomData }) {
       toast(`${award.studentName} earned “${award.name}”`)
     },
     onControl: mediaControl.onControl,
+    moved: teacherMode ? moved : undefined,
+    onProject: (project) => {
+      if (!teacherMode) return
+      setProjects((current) =>
+        current.some((known) => known.id === project.id)
+          ? current
+          : [project, ...current],
+      )
+    },
+    onVideo: (href, from) => {
+      const embed = href ? videoEmbed(href) : null
+      if (embed) {
+        setPlaying({ embed, sharedBy: from.name })
+        toast(`${from.name} is showing a video`)
+      } else {
+        setPlaying((current) => (current?.sharedBy ? null : current))
+      }
+    },
+    onPlatform: (next) => {
+      if (teacherMode) return
+      setRemoteMoved(next)
+      const label = PLATFORMS.find((p) => p.id === next?.platformId)?.label
+      toast(
+        next && label
+          ? `The class moved to ${label}. Use the Join button to follow.`
+          : 'The class is back in this room.',
+      )
+    },
   })
 
   /** Tutor: act on a student's mic or camera from the People panel. */
@@ -672,20 +766,48 @@ function LiveClassroom({ data }: { data: ClassroomData }) {
         persist && sessionId
           ? await saveProject(sessionId, draft)
           : { id: uid(), at: Date.now() }
-      setProjects((current) => [
-        {
-          id: saved.id,
-          at: saved.at,
-          activity: draft.activity,
-          link: draft.link,
-          note: draft.note,
-          studentId: target.id,
-          studentName: target.name,
-        },
-        ...current,
-      ])
+      const project: SubmittedProject = {
+        id: saved.id,
+        at: saved.at,
+        activity: draft.activity,
+        link: draft.link,
+        note: draft.note,
+        studentId: target.id,
+        studentName: target.name,
+      }
+      setProjects((current) => [project, ...current])
       setModal(null)
       toast(`Project submitted for ${target.name}`)
+      // Everyone in the room (an AC on a trial too) sees the link in chat.
+      void room.announceProject(project)
+      room.sendChat(
+        `Project for ${target.name}: “${draft.activity}” ${draft.link}`,
+      )
+    } catch (error) {
+      toast(`Couldn’t submit the project.${errorDetail(error)}`)
+    }
+  }
+
+  /** A student or trial guest hands in their own project. */
+  const submitMine = async (draft: MyProjectDraft) => {
+    try {
+      const saved =
+        data.source === 'live'
+          ? await submitOwnProject(classroomId, { ...draft, name: self.name })
+          : null
+      const project: SubmittedProject = {
+        id: saved?.id ?? uid(),
+        at: saved?.at ?? Date.now(),
+        activity: draft.activity,
+        link: draft.link,
+        note: draft.note,
+        studentId: saved?.studentId ?? self.id,
+        studentName: saved?.studentName ?? self.name,
+      }
+      void room.announceProject(project)
+      room.sendChat(`My project: “${draft.activity}” ${draft.link}`)
+      setModal(null)
+      toast('Project submitted. Your tutor can see it now.')
     } catch (error) {
       toast(`Couldn’t submit the project.${errorDetail(error)}`)
     }
@@ -731,7 +853,8 @@ function LiveClassroom({ data }: { data: ClassroomData }) {
   const guestLink = `${roomLink}?join=1`
   const parentLink = `${roomLink}?watch=1`
   const platform =
-    PLATFORMS.find((option) => option.id === platformId) ?? BUILT_IN_PLATFORM
+    PLATFORMS.find((option) => option.id === activeMove?.platformId) ??
+    BUILT_IN_PLATFORM
 
   const allActions: MenuAction[] = [
     {
@@ -810,194 +933,256 @@ function LiveClassroom({ data }: { data: ClassroomData }) {
   }
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
-      <ClassToolbar
-        classroom={classroom}
-        mode={teacherMode ? 'teacher' : 'learner'}
-        studentName={student?.name ?? null}
-        badges={badges}
-        elapsedMs={timer.elapsedMs}
-        now={timer.now}
-        panel={panel}
-        chatUnread={chatUnread}
-        alertSentAt={alertSentAt}
-        menu={toolbarMenu}
-        setMenu={setToolbarMenu}
-        onTogglePanel={togglePanel}
-        onOpenModal={openModal}
-        onGiveBadge={giveBadge}
-        onSendAlert={sendAlert}
-        onOpenHelp={() => setHelpOpen((open) => !open)}
-        onEndClass={() => openModal('end')}
-        onLeave={() => finish({ reason: 'left' })}
-      />
-
-      <main className="relative flex min-h-0 flex-1">
-        <Stage
-          media={media}
-          self={{ ...self, speaking }}
-          participants={participants}
-          remoteMedia={liveRoom.remoteMedia}
-          liveConnection={liveRoom.connection}
-          liveError={liveRoom.error}
-          audioPlaybackBlocked={liveRoom.audioPlaybackBlocked}
-          onReconnect={liveRoom.reconnect}
-          onEnableAudio={() => void liveRoom.enableAudio()}
-          onShareCall={watchOnly ? undefined : () => openModal('share')}
-          watchOnly={watchOnly}
-          reactions={room.reactions}
-          celebration={celebration}
-          recording={recording}
-          canRecord={teacherMode}
-          onToggleRecording={recording.toggle}
-          onToggleHand={() => setHand((raised) => !raised)}
-          onReact={room.sendReaction}
+    <PlayLinkContext.Provider value={playLink}>
+      <div className="flex h-dvh flex-col overflow-hidden">
+        <ClassToolbar
+          classroom={classroom}
+          mode={teacherMode ? 'teacher' : 'learner'}
+          studentName={student?.name ?? null}
+          badges={badges}
+          elapsedMs={timer.elapsedMs}
+          now={timer.now}
           panel={panel}
+          chatUnread={chatUnread}
+          alertSentAt={alertSentAt}
+          menu={toolbarMenu}
+          setMenu={setToolbarMenu}
           onTogglePanel={togglePanel}
-          platform={platform}
-          onSwitchBack={() => setPlatformId(BUILT_IN_PLATFORM.id)}
-          onOpenSettings={watchOnly ? undefined : () => openModal('settings')}
-          moreActions={moreActions}
-        />
-
-        {teacherMode && panel === 'details' && (
-          <ClassDetailsPanel
-            classroomId={classroomId}
-            source={data.source}
-            students={students}
-            student={student}
-            onSelectStudent={setSelectedStudentId}
-            material={material}
-            activities={activities}
-            now={timer.now}
-            projects={projects}
-            badgesGiven={badgesGiven}
-            onClose={() => setPanel(null)}
-            onOpenSubmit={() => openModal('submit')}
-            onOpenAiTools={() => openModal('ai')}
-            onOpenBadges={() => setToolbarMenu('badge')}
-            classInfo={{
-              title: classroom.title,
-              tutor: classroom.teacher.name,
-              scheduledAt: classroom.schedule.scheduledAt,
-              durationMinutes:
-                classroom.schedule.durationMinutes ??
-                classroom.recommendedMinutes,
-              roomCode: classroomId,
-            }}
-          />
-        )}
-        {panel === 'chat' && (
-          <ChatPanel
-            messages={room.messages}
-            selfId={selfId}
-            onSend={room.sendChat}
-            draft={chatDraft}
-            onDraftChange={setChatDraft}
-            readOnly={watchOnly}
-            onClose={() => togglePanel('chat')}
-          />
-        )}
-        {panel === 'people' && (
-          <PeoplePanel
-            participants={participants}
-            guestLink={watchOnly ? undefined : guestLink}
-            parentLink={teacherMode ? parentLink : undefined}
-            onControl={teacherMode ? controlStudent : undefined}
-            onMuteAll={
-              teacherMode
-                ? () => {
-                    void room.sendControl(EVERYONE, 'mute-mic')
-                    toast('Muted all students.')
-                  }
-                : undefined
-            }
-            onClose={() => setPanel(null)}
-          />
-        )}
-      </main>
-
-      {teacherMode && helpOpen && (
-        <NeedHelpWidget
-          onClose={() => setHelpOpen(false)}
-          onSendToAdmin={
-            persist && sessionId
-              ? (topic, message) =>
-                  saveHelpRequest(sessionId, topic.label, message)
+          onOpenModal={openModal}
+          canSubmitProject={!teacherMode && !watchOnly && !ended}
+          onOpenAiHelper={
+            !teacherMode && !watchOnly && !ended && data.source === 'live'
+              ? () => setAiHelperOpen((open) => !open)
               : undefined
           }
+          aiHelperOpen={aiHelperOpen}
+          onGiveBadge={giveBadge}
+          onSendAlert={sendAlert}
+          onOpenHelp={() => setHelpOpen((open) => !open)}
+          onEndClass={() => openModal('end')}
+          onLeave={() => finish({ reason: 'left' })}
         />
-      )}
 
-      {teacherMode && (
-        <>
-          <SubmitProjectModal
-            key={`submit-${modalKey}`}
-            open={modal === 'submit'}
-            onClose={() => setModal(null)}
-            students={students}
-            initialStudentId={student?.id ?? null}
-            activities={activities}
-            onSubmit={submitProject}
+        <main className="relative flex min-h-0 flex-1">
+          <Stage
+            media={media}
+            self={{ ...self, speaking }}
+            participants={participants}
+            remoteMedia={liveRoom.remoteMedia}
+            liveConnection={liveRoom.connection}
+            liveError={liveRoom.error}
+            audioPlaybackBlocked={liveRoom.audioPlaybackBlocked}
+            onReconnect={liveRoom.reconnect}
+            onEnableAudio={() => void liveRoom.enableAudio()}
+            onShareCall={watchOnly ? undefined : () => openModal('share')}
+            watchOnly={watchOnly}
+            reactions={room.reactions}
+            celebration={celebration}
+            recording={recording}
+            canRecord={teacherMode}
+            onToggleRecording={recording.toggle}
+            onToggleHand={() => setHand((raised) => !raised)}
+            onReact={room.sendReaction}
+            panel={panel}
+            onTogglePanel={togglePanel}
+            platform={platform}
+            meetingUrl={activeMove?.url ?? null}
+            overlay={
+              playing && (
+                <VideoPlayer
+                  embed={playing.embed}
+                  sharedBy={playing.sharedBy}
+                  sharing={sharingVideo}
+                  onShare={
+                    teacherMode
+                      ? () => {
+                          setSharingVideo(true)
+                          void room.shareVideo(playing.embed.href)
+                          toast('Everyone in the room sees this video now')
+                        }
+                      : undefined
+                  }
+                  onClose={() => {
+                    if (sharingVideo) void room.shareVideo(null)
+                    setSharingVideo(false)
+                    setPlaying(null)
+                  }}
+                />
+              )
+            }
+            onSwitchBack={teacherMode ? () => setMoved(null) : undefined}
+            onOpenSettings={watchOnly ? undefined : () => openModal('settings')}
+            moreActions={moreActions}
           />
-          {student && (
-            <AiToolsModal
-              key={`ai-${modalKey}`}
-              open={modal === 'ai'}
-              onClose={() => setModal(null)}
+
+          {teacherMode && panel === 'details' && (
+            <ClassDetailsPanel
+              classroomId={classroomId}
+              source={data.source}
+              students={students}
               student={student}
+              onSelectStudent={setSelectedStudentId}
+              material={material}
               activities={activities}
-              onSendToChat={(text) => {
-                room.sendChat(text)
-                setModal(null)
-                setChatSeenAt(Date.now())
-                setPanel('chat')
+              now={timer.now}
+              projects={projects}
+              badgesGiven={badgesGiven}
+              onClose={() => setPanel(null)}
+              onOpenSubmit={() => openModal('submit')}
+              onOpenAiTools={() => openModal('ai')}
+              onOpenBadges={() => setToolbarMenu('badge')}
+              classInfo={{
+                title: classroom.title,
+                tutor: classroom.teacher.name,
+                scheduledAt: classroom.schedule.scheduledAt,
+                durationMinutes:
+                  classroom.schedule.durationMinutes ??
+                  classroom.recommendedMinutes,
+                roomCode: classroomId,
               }}
             />
           )}
-          <SwitchPlatformModal
-            open={modal === 'platform'}
-            onClose={() => setModal(null)}
-            current={platformId}
-            onSwitch={(next) => {
-              setPlatformId(next.id)
-              setModal(null)
-              toast(`Video platform switched to ${next.label}`)
-            }}
+          {panel === 'chat' && (
+            <ChatPanel
+              messages={room.messages}
+              selfId={selfId}
+              onSend={room.sendChat}
+              draft={chatDraft}
+              onDraftChange={setChatDraft}
+              readOnly={watchOnly}
+              onClose={() => togglePanel('chat')}
+            />
+          )}
+          {panel === 'people' && (
+            <PeoplePanel
+              participants={participants}
+              guestLink={watchOnly ? undefined : guestLink}
+              parentLink={teacherMode ? parentLink : undefined}
+              onControl={teacherMode ? controlStudent : undefined}
+              onMuteAll={
+                teacherMode
+                  ? () => {
+                      void room.sendControl(EVERYONE, 'mute-mic')
+                      toast('Muted all students.')
+                    }
+                  : undefined
+              }
+              onClose={() => setPanel(null)}
+            />
+          )}
+        </main>
+
+        {aiHelperOpen && !teacherMode && !ended && (
+          <StudentAiHelper
+            roomId={classroomId}
+            onClose={() => setAiHelperOpen(false)}
           />
-          <EndClassModal
-            key={`end-${modalKey}`}
-            open={modal === 'end'}
-            onClose={() => setModal(null)}
-            elapsedMs={timer.elapsedMs}
-            recording={recording.active}
-            students={students}
-            recommendedMinutes={classroom.recommendedMinutes}
-            present={seenInRoom}
-            nobodyJoined={seenInRoom.length === 0}
-            platformId={platformId}
-            onConfirm={endClass}
+        )}
+        {teacherMode && helpOpen && (
+          <NeedHelpWidget
+            onClose={() => setHelpOpen(false)}
+            historyKey={`tth-help-history:${viewer.userId ?? 'guest'}`}
+            onAskAi={
+              teacherMode
+                ? (turns) => askClassroomAi('help', classroomId, turns)
+                : undefined
+            }
+            onSendToAdmin={
+              persist && sessionId
+                ? (topic, message) =>
+                    saveHelpRequest(sessionId, topic.label, message)
+                : undefined
+            }
           />
-        </>
-      )}
-      {mediaControl.ask && !ended && (
-        <MediaAskPrompt
-          ask={mediaControl.ask}
-          onAccept={mediaControl.accept}
-          onDismiss={mediaControl.dismiss}
+        )}
+
+        {!teacherMode && !watchOnly && (
+          <MyProjectModal
+            key={`mine-${modalKey}`}
+            open={modal === 'submit'}
+            onClose={() => setModal(null)}
+            onSubmit={submitMine}
+          />
+        )}
+        {teacherMode && (
+          <>
+            <SubmitProjectModal
+              key={`submit-${modalKey}`}
+              open={modal === 'submit'}
+              onClose={() => setModal(null)}
+              students={students}
+              initialStudentId={student?.id ?? null}
+              activities={activities}
+              onSubmit={submitProject}
+            />
+            {student && (
+              <AiToolsModal
+                key={`ai-${modalKey}`}
+                open={modal === 'ai'}
+                onClose={() => setModal(null)}
+                student={student}
+                activities={activities}
+                onSendToChat={(text) => {
+                  room.sendChat(text)
+                  setModal(null)
+                  setChatSeenAt(Date.now())
+                  setPanel('chat')
+                }}
+              />
+            )}
+            <SwitchPlatformModal
+              open={modal === 'platform'}
+              onClose={() => setModal(null)}
+              current={moved}
+              onSwitch={(next) => {
+                setMoved(next)
+                setModal(null)
+                const label =
+                  PLATFORMS.find((p) => p.id === next?.platformId)?.label ??
+                  BUILT_IN_PLATFORM.label
+                toast(
+                  next
+                    ? `Class moved to ${label}. Everyone here can join from the room.`
+                    : 'Class is back in this room',
+                )
+              }}
+            />
+            <EndClassModal
+              key={`end-${modalKey}`}
+              open={modal === 'end'}
+              onClose={() => setModal(null)}
+              elapsedMs={timer.elapsedMs}
+              recording={recording.active}
+              students={students}
+              recommendedMinutes={classroom.recommendedMinutes}
+              present={seenInRoom}
+              nobodyJoined={seenInRoom.length === 0}
+              activities={activities}
+              trial={classroom.trial}
+              platformId={moved?.platformId ?? BUILT_IN_PLATFORM.id}
+              onConfirm={endClass}
+            />
+          </>
+        )}
+        {mediaControl.ask && !ended && (
+          <MediaAskPrompt
+            ask={mediaControl.ask}
+            onAccept={mediaControl.accept}
+            onDismiss={mediaControl.dismiss}
+          />
+        )}
+        <SettingsModal
+          open={modal === 'settings'}
+          onClose={() => setModal(null)}
+          media={media}
         />
-      )}
-      <SettingsModal
-        open={modal === 'settings'}
-        onClose={() => setModal(null)}
-        media={media}
-      />
-      <ShareCallModal
-        open={modal === 'share'}
-        onClose={() => setModal(null)}
-        guestLink={guestLink}
-        parentLink={parentLink}
-      />
-    </div>
+        <ShareCallModal
+          open={modal === 'share'}
+          onClose={() => setModal(null)}
+          guestLink={guestLink}
+          parentLink={parentLink}
+        />
+      </div>
+    </PlayLinkContext.Provider>
   )
 }

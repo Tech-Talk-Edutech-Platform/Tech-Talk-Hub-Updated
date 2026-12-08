@@ -1,5 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ChevronLeft, SendHorizontal, Sparkles, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  ChevronLeft,
+  History,
+  MessageSquarePlus,
+  SendHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react'
 import { HELP_TOPICS } from '../../../data/classroom'
 import { CLASSROOM_BRAND } from '../../../data/classroomBrand'
 import {
@@ -12,6 +19,16 @@ import {
   SENT_TO_ADMIN,
 } from '../../../lib/classroom/helpBot'
 import { uid } from '../../../lib/classroom/uid'
+import {
+  AiOffError,
+  type AiAnswer,
+  type AiTurn,
+} from '../../../lib/classroom/ai'
+import {
+  loadHelpHistory,
+  saveHelpConversation,
+  type HelpConversation,
+} from '../../../lib/classroom/helpHistory'
 import type { HelpMessage, HelpTopic } from '../../../types/classroom'
 import { BrandMark } from '../brand/BrandMark'
 import { BotAvatar } from './BotAvatar'
@@ -37,7 +54,28 @@ type NeedHelpWidgetProps = {
    * room isn't a saved class: nothing could be filed against it.
    */
   onSendToAdmin?: (topic: HelpTopic, message: string) => Promise<void>
+  /** Ask AI's real answers (Claude); left out, it uses the built-in ones. */
+  onAskAi?: (turns: AiTurn[]) => Promise<AiAnswer>
+  /** Where this person's past conversations are kept on this device. */
+  historyKey: string
 }
+
+/** What was said after the topic was picked, as turns for the AI. */
+function conversationTurns(thread: HelpMessage[]): AiTurn[] {
+  const picked = thread.findIndex((message) => message.from === 'me')
+  return thread.slice(picked + 2).map((message) => ({
+    role: message.from === 'me' ? 'user' : 'assistant',
+    text: message.text,
+  }))
+}
+
+const shortDate = (at: number) =>
+  new Date(at).toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
 
 /**
  * Floating support chat, top-left over the page (docs/breakdown/11-need-help.md).
@@ -47,6 +85,8 @@ type NeedHelpWidgetProps = {
 export function NeedHelpWidget({
   onClose,
   onSendToAdmin,
+  onAskAi,
+  historyKey,
 }: NeedHelpWidgetProps) {
   const [loading, setLoading] = useState(true)
   const [thread, setThread] = useState(initialThread)
@@ -54,6 +94,12 @@ export function NeedHelpWidget({
   const [typing, setTyping] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  // Back lists past conversations; one can be opened and carried on.
+  const [view, setView] = useState<'chat' | 'history'>('chat')
+  const [conversationId, setConversationId] = useState(uid)
+  const [history, setHistory] = useState(() =>
+    loadHelpHistory(historyKey, HELP_TOPICS),
+  )
   const listRef = useRef<HTMLOListElement>(null)
   const panelRef = useRef<HTMLDialogElement>(null)
   // Pending bot replies. Cleared in place (never replaced) so unmount clears them all.
@@ -63,12 +109,57 @@ export function NeedHelpWidget({
     timers.current.add(window.setTimeout(run, ms))
   }
 
+  // Saved when it matters (Back, New, closing, leaving the page), from the
+  // latest state.
+  const latest = useRef({ thread, topic, conversationId, historyKey })
+  useEffect(() => {
+    latest.current = { thread, topic, conversationId, historyKey }
+  })
+  const persist = useCallback(() => {
+    const current = latest.current
+    if (!current.topic || current.thread.length === 0)
+      return loadHelpHistory(current.historyKey, HELP_TOPICS)
+    return saveHelpConversation(current.historyKey, HELP_TOPICS, {
+      id: current.conversationId,
+      topicId: current.topic.id,
+      topicLabel: current.topic.label,
+      updatedAt: current.thread.at(-1)?.at ?? Date.now(),
+      messages: current.thread,
+    })
+  }, [])
+  useEffect(() => {
+    const save = () => void persist()
+    window.addEventListener('pagehide', save)
+    return () => {
+      window.removeEventListener('pagehide', save)
+      save()
+    }
+  }, [persist])
+
+  const showHistory = () => {
+    setHistory(persist())
+    setView('history')
+  }
+
   const reset = () => {
+    persist()
     clearTimers(timers.current)
     setTopic(null)
     setTyping(false)
     setDraft('')
     setThread(initialThread())
+    setConversationId(uid())
+    setView('chat')
+  }
+
+  const openPast = (past: HelpConversation) => {
+    clearTimers(timers.current)
+    setTyping(false)
+    setDraft('')
+    setThread(past.messages)
+    setTopic(HELP_TOPICS.find((option) => option.id === past.topicId) ?? null)
+    setConversationId(past.id)
+    setView('chat')
   }
 
   useEffect(() => {
@@ -146,6 +237,29 @@ export function NeedHelpWidget({
     }
   }
 
+  /** Claude when it's on; else the built-in answers; else the admins. */
+  const answerWithAi = async (picked: HelpTopic, text: string) => {
+    if (onAskAi) {
+      setTyping(true)
+      try {
+        const answer = await onAskAi([
+          ...conversationTurns(thread),
+          { role: 'user', text },
+        ])
+        setTyping(false)
+        if (answer.handoff) void sendToAdmin(picked, text, answer.reply)
+        else say(answer.reply)
+        return
+      } catch (error) {
+        setTyping(false)
+        if (!(error instanceof AiOffError)) console.warn('Ask AI:', error)
+      }
+    }
+    const answer = faqReply(text)
+    if (answer) botSays(answer)
+    else void sendToAdmin(picked, text, PASSED_TO_ADMIN)
+  }
+
   const ask = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const text = draft.trim()
@@ -153,9 +267,7 @@ export function NeedHelpWidget({
     setDraft('')
     setThread((t) => [...t, { id: uid(), from: 'me', text, at: Date.now() }])
     if (topic.ai) {
-      const answer = faqReply(text)
-      if (answer) botSays(answer)
-      else void sendToAdmin(topic, text, PASSED_TO_ADMIN)
+      void answerWithAi(topic, text)
       return
     }
     void sendToAdmin(topic, text, SENT_TO_ADMIN)
@@ -172,8 +284,12 @@ export function NeedHelpWidget({
       <header className="flex h-[78px] shrink-0 items-center gap-2.5 bg-brand px-3 text-white">
         <button
           type="button"
-          onClick={reset}
-          aria-label="Back to topics"
+          onClick={() => (view === 'history' ? reset() : showHistory())}
+          aria-label={
+            view === 'history'
+              ? 'Start a new conversation'
+              : 'Past conversations'
+          }
           className="press grid size-8 place-items-center rounded-md hover:bg-white/15"
         >
           <ChevronLeft size={20} aria-hidden="true" />
@@ -197,7 +313,60 @@ export function NeedHelpWidget({
         </button>
       </header>
 
-      {loading ? (
+      {view === 'history' && !loading ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
+            <h3 className="flex items-center gap-1.5 text-[14px] font-semibold text-ink">
+              <History size={16} aria-hidden="true" />
+              Past conversations
+            </h3>
+            <button
+              type="button"
+              onClick={reset}
+              className="press flex h-8 items-center gap-1.5 rounded-[8px] bg-brand px-2.5 text-[13px] font-medium text-white hover:bg-brand-strong"
+            >
+              <MessageSquarePlus size={14} aria-hidden="true" />
+              New
+            </button>
+          </div>
+          {history.length === 0 ? (
+            <p className="px-4 py-6 text-center text-[13.5px] text-muted">
+              No past conversations on this device yet.
+            </p>
+          ) : (
+            <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3">
+              {history.map((past) => {
+                const last = past.messages.at(-1)
+                return (
+                  <li key={past.id}>
+                    <button
+                      type="button"
+                      onClick={() => openPast(past)}
+                      aria-current={past.id === conversationId || undefined}
+                      className="press w-full rounded-[8px] px-2.5 py-2 text-left hover:bg-surface-2 aria-[current]:bg-brand-soft"
+                    >
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="truncate text-[14px] font-medium text-ink">
+                          {past.topicLabel}
+                        </span>
+                        <span className="shrink-0 text-[12px] text-muted tabular-nums">
+                          {shortDate(past.updatedAt)}
+                        </span>
+                      </span>
+                      {last && (
+                        <span className="mt-0.5 line-clamp-2 block text-[13px] text-ink-soft">
+                          {last.from === 'me' ? 'You: ' : ''}
+                          {last.text}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      ) : loading ? (
         <div
           className="flex flex-1 flex-col justify-end gap-4 px-4 pb-6"
           aria-busy="true"

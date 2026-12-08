@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Loader2, Save } from 'lucide-react'
+import { Loader2, Plus, Save, X } from 'lucide-react'
 
 import {
   isQuestionType,
   letteredOptions,
   OPTION_LETTERS,
+  parseRubric,
   QUESTION_TYPE_LABEL,
+  RUBRIC_TEMPLATES,
   QUESTION_TYPES,
   type ExamQuestion,
   type QuestionDraft,
   type QuestionType,
+  type RubricCriterion,
 } from '../../../../features/exams/examsApi'
 import { examInputClass, examLabelClass } from './examStyles'
 
@@ -50,13 +53,49 @@ export function QuestionForm({
     )
   })
   const [marks, setMarks] = useState(String(question?.marks ?? 1))
+  const savedRubric = parseRubric(question?.rubric)
+  // Points as typed, so a half-typed number doesn't jump.
+  const [rubric, setRubric] = useState<{ criterion: string; points: string }[]>(
+    () =>
+      savedRubric.map((row) => ({
+        criterion: row.criterion,
+        points: String(row.points),
+      })),
+  )
 
   const filled = OPTION_LETTERS.filter(
     (letter) => (options[letter] ?? '').trim() !== '',
   )
-  const marksNumber = Number(marks)
+  // Multiple choice marks itself; the others can have a rubric.
+  const usesRubric = type !== 'mcq' && rubric.length > 0
+  const rubricRows: RubricCriterion[] = rubric.map((row) => ({
+    criterion: row.criterion.trim(),
+    points: Number(row.points),
+  }))
+  const rubricOk = rubricRows.every(
+    (row) =>
+      row.criterion !== '' &&
+      Number.isInteger(row.points) &&
+      row.points >= 1 &&
+      row.points <= 100,
+  )
+  const rubricTotal = rubricRows.reduce(
+    (sum, row) => sum + (Number.isFinite(row.points) ? row.points : 0),
+    0,
+  )
+  const marksNumber = usesRubric ? rubricTotal : Number(marks)
   const marksOk =
-    Number.isInteger(marksNumber) && marksNumber >= 0 && marksNumber <= 100
+    Number.isInteger(marksNumber) &&
+    marksNumber >= 0 &&
+    marksNumber <= 100 &&
+    (!usesRubric || rubricOk)
+  const editRubric = (
+    index: number,
+    change: Partial<{ criterion: string; points: string }>,
+  ) =>
+    setRubric((current) =>
+      current.map((row, i) => (i === index ? { ...row, ...change } : row)),
+    )
   const mcqOk =
     type !== 'mcq' ||
     (filled.length >= 2 && filled.some((letter) => letter === correctLetter))
@@ -78,6 +117,8 @@ export function QuestionForm({
       correctAnswer: type === 'mcq' ? (trimmed[correctLetter] ?? null) : null,
       marks: marksNumber,
       position,
+      // Send the rubric only when there is one, or one is being removed.
+      rubric: usesRubric ? rubricRows : savedRubric.length ? [] : undefined,
     })
   }
 
@@ -116,10 +157,12 @@ export function QuestionForm({
             type="number"
             min={0}
             max={100}
-            value={marks}
+            value={usesRubric ? String(rubricTotal) : marks}
             onChange={(event) => setMarks(event.target.value)}
+            readOnly={usesRubric}
+            aria-describedby={usesRubric ? `q-rubric-${formId}` : undefined}
             aria-invalid={!marksOk}
-            className={examInputClass}
+            className={`${examInputClass} ${usesRubric ? 'bg-slate-50 dark:bg-white/5' : ''}`}
           />
         </div>
       </div>
@@ -196,6 +239,108 @@ export function QuestionForm({
             ? 'Students upload a file (PDF, image, Word, text or ZIP). You mark it under Submissions.'
             : 'You mark this one by hand under Submissions.'}
         </p>
+      )}
+
+      {type !== 'mcq' && (
+        <fieldset className="space-y-2">
+          <legend className={examLabelClass}>
+            Marking rubric{' '}
+            <span className="font-normal text-slate-400">(optional)</span>
+          </legend>
+          <p
+            id={`q-rubric-${formId}`}
+            className="text-xs text-slate-500 dark:text-slate-400"
+          >
+            {usesRubric
+              ? `The question is worth the rubric’s total: ${rubricTotal} marks. Markers give points for each line.`
+              : 'List what earns marks, so every marker scores the same way.'}
+          </p>
+          {rubric.map((row, index) => (
+            // oxlint-disable-next-line react/no-array-index-key -- rows have no id; they're edited in place and removed by position
+            <div key={index} className="flex items-center gap-2">
+              <label
+                htmlFor={`q-rubric-${formId}-${index}`}
+                className="sr-only"
+              >
+                Criterion {index + 1}
+              </label>
+              <input
+                id={`q-rubric-${formId}-${index}`}
+                value={row.criterion}
+                onChange={(event) =>
+                  editRubric(index, { criterion: event.target.value })
+                }
+                placeholder="e.g. Code runs without errors"
+                className={`${examInputClass} mt-0 flex-1`}
+              />
+              <label
+                htmlFor={`q-rubric-points-${formId}-${index}`}
+                className="sr-only"
+              >
+                Points for criterion {index + 1}
+              </label>
+              <input
+                id={`q-rubric-points-${formId}-${index}`}
+                type="number"
+                min={1}
+                max={100}
+                value={row.points}
+                onChange={(event) =>
+                  editRubric(index, { points: event.target.value })
+                }
+                className={`${examInputClass} mt-0 w-20`}
+              />
+              <span className="text-xs text-slate-500">pts</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setRubric((current) => current.filter((_, i) => i !== index))
+                }
+                aria-label={`Remove criterion ${index + 1}`}
+                className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-white hover:text-red-600 dark:hover:bg-white/10"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+          {usesRubric && !rubricOk && (
+            <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+              Each line needs a description and 1–100 points.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setRubric((current) => [
+                  ...current,
+                  { criterion: '', points: '1' },
+                ])
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-indigo-300 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+            >
+              <Plus size={13} aria-hidden="true" />
+              Add criterion
+            </button>
+            {rubric.length === 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setRubric(
+                    RUBRIC_TEMPLATES[type].map((row) => ({
+                      criterion: row.criterion,
+                      points: String(row.points),
+                    })),
+                  )
+                }
+                className="rounded-xl px-3 py-1.5 text-xs font-bold text-indigo-600 hover:bg-white dark:text-indigo-400 dark:hover:bg-white/10"
+              >
+                Start from the {QUESTION_TYPE_LABEL[type].toLowerCase()}{' '}
+                template
+              </button>
+            )}
+          </div>
+        </fieldset>
       )}
 
       <div className="flex justify-end gap-3">

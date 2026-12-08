@@ -8,6 +8,7 @@ import {
   MessageSquare,
   Monitor,
   Send,
+  Sparkles,
   Zap,
 } from 'lucide-react'
 import { formatElapsed } from '../../../lib/classroom/time'
@@ -41,6 +42,11 @@ type ClassToolbarProps = {
   alertSentAt: Partial<Record<string, number>>
   onTogglePanel: (name: PanelName) => void
   onOpenModal: (name: ClassModal) => void
+  /** Learners: hand in their own project (not parents watching). */
+  canSubmitProject?: boolean
+  /** Learners: open the AI helper (hints, not answers). */
+  onOpenAiHelper?: () => void
+  aiHelperOpen?: boolean
   onGiveBadge: (badge: Badge) => void
   onSendAlert: (alert: ClassAlert) => void
   onOpenHelp: () => void
@@ -67,6 +73,9 @@ export function ClassToolbar({
   alertSentAt,
   onTogglePanel,
   onOpenModal,
+  canSubmitProject = false,
+  onOpenAiHelper,
+  aiHelperOpen = false,
   onGiveBadge,
   onSendAlert,
   onOpenHelp,
@@ -132,6 +141,23 @@ export function ClassToolbar({
               onClick={() => onTogglePanel('details')}
             />
           </>
+        )}
+        {!teacher && onOpenAiHelper && (
+          <ToolbarButton
+            icon={Sparkles}
+            label="Ask AI"
+            active={aiHelperOpen}
+            aria-pressed={aiHelperOpen}
+            onClick={onOpenAiHelper}
+          />
+        )}
+        {!teacher && canSubmitProject && (
+          <ToolbarButton
+            icon={CloudUpload}
+            label="Submit project"
+            onClick={() => onOpenModal('submit')}
+            aria-haspopup="dialog"
+          />
         )}
         <ToolbarButton
           icon={MessageCircle}

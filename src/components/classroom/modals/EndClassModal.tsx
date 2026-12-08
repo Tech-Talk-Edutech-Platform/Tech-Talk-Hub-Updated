@@ -6,8 +6,14 @@ import {
   type ReactNode,
 } from 'react'
 import { Info, LoaderCircle, TriangleAlert } from 'lucide-react'
-import { END_COMPLETED_VIA, END_NOT_COMPLETED } from '../../../data/classroom'
+import {
+  END_COMPLETED_VIA,
+  END_COVERED,
+  END_COVERED_TRIAL,
+  END_NOT_COMPLETED,
+} from '../../../data/classroom'
 import type {
+  Activity,
   ClassEndReport,
   ClassOutcome,
   Student,
@@ -21,7 +27,9 @@ const CONFIRMATIONS = [
   'I understand that ending the class will disconnect all active participants in the classroom.',
 ]
 
-type Field = 'outcome' | 'missed' | 'details' | 'attended'
+const NO_ACTIVITIES: Activity[] = []
+
+type Field = 'outcome' | 'missed' | 'details' | 'attended' | 'covered'
 
 const sameName = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -44,6 +52,10 @@ type EndClassModalProps = {
    * here, only somewhere else (moved to Zoom, finished on mobile).
    */
   nobodyJoined?: boolean
+  /** The lesson's activities: each can be ticked as covered. */
+  activities?: Activity[]
+  /** A trial class gets the trial checklist. */
+  trial?: boolean
   /** The current video platform; a class moved elsewhere starts as "Moved to …". */
   platformId: string
 }
@@ -62,6 +74,8 @@ export function EndClassModal({
   recommendedMinutes,
   present,
   nobodyJoined = false,
+  activities = NO_ACTIVITIES,
+  trial = false,
   platformId,
 }: EndClassModalProps) {
   const [step, setStep] = useState<'confirm' | 'reason'>('confirm')
@@ -82,6 +96,7 @@ export function EndClassModal({
       .filter((student) => present.some((name) => sameName(name, student.name)))
       .map((student) => student.id),
   )
+  const [covered, setCovered] = useState<string[]>([])
   const [attempted, setAttempted] = useState(false)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -118,6 +133,11 @@ export function EndClassModal({
     problem = {
       field: 'attended',
       message: 'Select at least one student who attended.',
+    }
+  } else if (outcome === 'completed' && covered.length === 0) {
+    problem = {
+      field: 'covered',
+      message: 'Tick at least one thing you covered in the class.',
     }
   } else if (outcome === 'not-completed' && !missed) {
     problem = { field: 'missed', message: 'Choose what happened in the class.' }
@@ -156,6 +176,17 @@ export function EndClassModal({
     setAttempted(false)
   }
 
+  const coverOptions = [
+    ...activities.map((activity) => `Activity: ${activity.title}`),
+    ...(trial ? END_COVERED_TRIAL : END_COVERED),
+  ]
+  const toggleCovered = (label: string) =>
+    setCovered((current) =>
+      current.includes(label)
+        ? current.filter((known) => known !== label)
+        : [...current, label],
+    )
+
   const toggleAttended = (studentId: string) =>
     setAttended((ids) =>
       ids.includes(studentId)
@@ -178,12 +209,20 @@ export function EndClassModal({
     }
     const report: ClassEndReport =
       outcome === 'completed'
-        ? { outcome, reasonId: completedVia, details: '', attended }
+        ? {
+            outcome,
+            reasonId: completedVia,
+            details: '',
+            attended,
+            // Kept in the order shown, not the order ticked.
+            covered: coverOptions.filter((label) => covered.includes(label)),
+          }
         : {
             outcome,
             reasonId: missedReason,
             details: details.trim(),
             attended: [],
+            covered: [],
           }
     setFailed(false)
     const result = onConfirm(report)
@@ -465,6 +504,39 @@ export function EndClassModal({
                 ))}
               </fieldset>
               {errorFor('attended')}
+            </div>
+          )}
+
+          {outcome === 'completed' && (
+            <div className="reveal mt-5 border-t border-line pt-5">
+              <div className="flex items-start justify-between gap-4">
+                <h3
+                  id="end-covered-title"
+                  className="text-[17px] leading-6 font-semibold text-ink"
+                >
+                  What did you cover in this class?
+                </h3>
+                <InfoTip id="end-covered-tip" label="About this checklist">
+                  Tick everything that happened. It’s saved with the class
+                  record, so admins and the next tutor can see it.
+                </InfoTip>
+              </div>
+              <fieldset
+                data-field="covered"
+                aria-labelledby="end-covered-title"
+                aria-describedby={describedBy('covered')}
+                className="mt-4 space-y-2.5"
+              >
+                {coverOptions.map((label) => (
+                  <Checkbox
+                    key={label}
+                    checked={covered.includes(label)}
+                    onChange={() => toggleCovered(label)}
+                    label={label}
+                  />
+                ))}
+              </fieldset>
+              {errorFor('covered')}
             </div>
           )}
 

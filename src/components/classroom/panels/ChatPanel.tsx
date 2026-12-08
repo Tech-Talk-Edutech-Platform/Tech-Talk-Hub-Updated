@@ -172,6 +172,11 @@ export function ChatPanel({
                         ? 'text-white decoration-white/70 hover:decoration-white'
                         : 'text-brand decoration-brand/50 hover:decoration-brand'
                     }`}
+                    playClassName={
+                      mine
+                        ? 'bg-white/20 text-white hover:bg-white/30'
+                        : 'bg-brand/10 text-brand hover:bg-brand/20'
+                    }
                   />
                 </p>
               </li>

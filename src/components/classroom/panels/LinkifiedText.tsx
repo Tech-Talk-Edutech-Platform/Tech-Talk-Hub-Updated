@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { PlayLinkButton } from '../ui/PlayLinkButton'
 
 // A web address in a chat message: http(s)://… or www.…
 const URL_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi
@@ -41,9 +42,12 @@ function chatHref(raw: string): string | null {
 export function LinkifiedText({
   text,
   linkClassName,
+  playClassName,
 }: {
   text: string
   linkClassName: string
+  /** Colours for "Play here" after YouTube and Drive links. */
+  playClassName?: string
 }) {
   const parts: ReactNode[] = []
   let last = 0
@@ -64,6 +68,11 @@ export function LinkifiedText({
       >
         {raw}
       </a>,
+      <PlayLinkButton
+        key={`play-${start}`}
+        href={href}
+        className={playClassName}
+      />,
     )
     last = start + raw.length
   }

@@ -21,6 +21,7 @@ export type Database = {
           file_path: string | null
           id: string
           marks_awarded: number | null
+          rubric_scores: Json | null
           question_id: string
           updated_at: string
         }
@@ -30,6 +31,7 @@ export type Database = {
           file_path?: string | null
           id?: string
           marks_awarded?: number | null
+          rubric_scores?: Json | null
           question_id: string
           updated_at?: string
         }
@@ -39,6 +41,7 @@ export type Database = {
           file_path?: string | null
           id?: string
           marks_awarded?: number | null
+          rubric_scores?: Json | null
           question_id?: string
           updated_at?: string
         }
@@ -1691,6 +1694,7 @@ export type Database = {
           marks: number | null
           options: Json | null
           position: number
+          rubric: Json | null
           question_text: string
           type: string | null
         }
@@ -1702,6 +1706,7 @@ export type Database = {
           marks?: number | null
           options?: Json | null
           position?: number
+          rubric?: Json | null
           question_text: string
           type?: string | null
         }
@@ -1713,6 +1718,7 @@ export type Database = {
           marks?: number | null
           options?: Json | null
           position?: number
+          rubric?: Json | null
           question_text?: string
           type?: string | null
         }
@@ -3809,6 +3815,14 @@ export type Database = {
         Args: { p_phone: string; p_opt_out: boolean; p_note?: string }
         Returns: Database['public']['Tables']['contact_preferences']['Row']
       }
+      student_xp: {
+        Args: { p_student_id: string }
+        Returns: { source: string; items: number; xp: number }[]
+      }
+      my_phone: {
+        Args: never
+        Returns: string
+      }
       set_my_phone: {
         Args: { p_phone: string }
         Returns: undefined
@@ -4086,7 +4100,12 @@ export type Database = {
       is_student: { Args: never; Returns: boolean }
       known_time_zone: { Args: { p_zone: string }; Returns: string }
       mark_exam_attempt: {
-        Args: { p_attempt_id: string; p_feedback?: string; p_marks: Json }
+        Args: {
+          p_attempt_id: string
+          p_feedback?: string
+          p_marks: Json
+          p_rubric?: Json
+        }
         Returns: number
       }
       mark_notifications_read: {

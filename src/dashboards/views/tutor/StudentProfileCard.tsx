@@ -11,6 +11,7 @@ import {
 
 import { supabase } from '../../../supabase'
 import { Avatar } from '../../../components/ui/Avatar'
+import { LevelChip } from '../../../features/xp/XpCard'
 
 export type StudentProfile = {
   id: string
@@ -179,6 +180,7 @@ export function StudentProfileCard({
                 {student.plan}
               </span>
             )}
+            <LevelChip studentId={student.id} />
           </div>
           {student.email && (
             <p className="flex items-center gap-1.5 truncate text-xs text-gray-500">

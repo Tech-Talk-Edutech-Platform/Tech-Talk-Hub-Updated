@@ -8,15 +8,18 @@ import {
 } from 'react'
 import { uid } from '../../lib/classroom/uid'
 import { toast } from '../../lib/classroom/toast'
+import { videoEmbed } from '../../lib/classroom/videoEmbed'
 import {
   EVERYONE,
   MEDIA_CONTROLS,
   type BadgeAnnouncement,
   type ChatMessage,
   type MediaControl,
+  type MovedClass,
   type Participant,
   type Reaction,
   type RoomMessage,
+  type SubmittedProject,
 } from '../../types/classroom'
 
 // LiveKit carries room messages across devices; BroadcastChannel remains the
@@ -34,6 +37,17 @@ type RoomOptions = {
   onBadge?: (award: BadgeAnnouncement) => void
   /** The tutor muted this student, or asked them to turn something on. */
   onControl?: (action: MediaControl, from: Participant) => void
+  /** A host moved the class to another platform, or back (null). */
+  onPlatform?: (moved: MovedClass | null, from: Participant) => void
+  /**
+   * Host only: where the class is now. Sent to the room when it changes and
+   * again to everyone who joins later. Leave undefined for others.
+   */
+  moved?: MovedClass | null
+  /** A host showed a video to everyone, or stopped it (null). */
+  onVideo?: (href: string | null, from: Participant) => void
+  /** Someone handed in a project. */
+  onProject?: (project: SubmittedProject, from: Participant) => void
   enabled?: boolean
   connected?: boolean
   sendMessage?: (message: RoomMessage) => Promise<void>
@@ -106,6 +120,43 @@ function isRoomMessage(value: unknown): value is RoomMessage {
         typeof item.drift === 'number'
       )
     }
+    case 'platform': {
+      const moved = message.moved
+      if (moved === null) return true
+      if (!isRecord(moved)) return false
+      return (
+        typeof moved.platformId === 'string' &&
+        moved.platformId.length <= 40 &&
+        typeof moved.url === 'string' &&
+        moved.url.length <= 600 &&
+        /^https?:\/\//i.test(moved.url)
+      )
+    }
+    case 'project': {
+      const item = message.project
+      if (!isRecord(item)) return false
+      return (
+        typeof item.id === 'string' &&
+        typeof item.at === 'number' &&
+        typeof item.activity === 'string' &&
+        item.activity.length <= 160 &&
+        typeof item.link === 'string' &&
+        item.link.length <= 600 &&
+        /^https?:\/\//i.test(item.link) &&
+        typeof item.note === 'string' &&
+        item.note.length <= 1000 &&
+        typeof item.studentId === 'string' &&
+        typeof item.studentName === 'string' &&
+        item.studentName.length <= 120
+      )
+    }
+    case 'video':
+      return (
+        message.href === null ||
+        (typeof message.href === 'string' &&
+          message.href.length <= 600 &&
+          videoEmbed(message.href) !== null)
+      )
     case 'badge': {
       const item = message.award
       if (!isRecord(item)) return false
@@ -156,6 +207,10 @@ export function useRoom({
   onRemoteEnd,
   onBadge,
   onControl,
+  onPlatform,
+  moved,
+  onVideo,
+  onProject,
   enabled = true,
   connected = false,
   sendMessage,
@@ -173,12 +228,20 @@ export function useRoom({
   const endRef = useRef(onRemoteEnd)
   const badgeRef = useRef(onBadge)
   const controlRef = useRef(onControl)
+  const platformRef = useRef(onPlatform)
+  const videoRef = useRef(onVideo)
+  const projectRef = useRef(onProject)
+  const movedRef = useRef<MovedClass | null>(moved ?? null)
   const transportRef = useRef({ connected, sendMessage, listenOnly })
   useEffect(() => {
     selfRef.current = self
     endRef.current = onRemoteEnd
     badgeRef.current = onBadge
     controlRef.current = onControl
+    platformRef.current = onPlatform
+    videoRef.current = onVideo
+    projectRef.current = onProject
+    movedRef.current = moved ?? null
   })
   useEffect(() => {
     transportRef.current = { connected, sendMessage, listenOnly }
@@ -234,6 +297,14 @@ export function useRoom({
         case 'hello':
           upsert()
           void post({ type: 'here', from: selfRef.current })
+          // Someone new: tell them if the class has moved elsewhere.
+          if (selfRef.current.host && movedRef.current) {
+            void post({
+              type: 'platform',
+              from: selfRef.current,
+              moved: movedRef.current,
+            })
+          }
           break
         case 'here':
         case 'state':
@@ -255,6 +326,18 @@ export function useRoom({
           break
         case 'badge':
           badgeRef.current?.(value.award)
+          break
+        case 'project':
+          projectRef.current?.(value.project, from)
+          break
+        case 'video':
+          if (sender && !sender.isHost) break
+          videoRef.current?.(value.href, from)
+          break
+        case 'platform':
+          // Only a host moves the class.
+          if (sender && !sender.isHost) break
+          platformRef.current?.(value.moved, from)
           break
         case 'end':
           // Only a host can end the class for everyone.
@@ -354,6 +437,28 @@ export function useRoom({
     post,
   ])
 
+  // Host: tell the room when the class moves to another platform, or back.
+  const movedKey =
+    moved === undefined
+      ? undefined
+      : moved
+        ? `${moved.platformId} ${moved.url}`
+        : ''
+  const lastMoved = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!enabled || movedKey === undefined || movedKey === lastMoved.current)
+      return
+    const first = lastMoved.current === undefined
+    lastMoved.current = movedKey
+    // Still here: nothing to announce until the class first moves.
+    if (first && movedKey === '') return
+    void post({
+      type: 'platform',
+      from: selfRef.current,
+      moved: movedRef.current,
+    })
+  }, [movedKey, enabled, post])
+
   const sendChat = (text: string) => {
     const me = selfRef.current
     const message: ChatMessage = {
@@ -395,6 +500,14 @@ export function useRoom({
   const sendControl = (to: string, action: MediaControl) =>
     post({ type: 'control', from: selfRef.current, to, action })
 
+  /** Tell the room's hosts about a project just handed in. */
+  const announceProject = (project: SubmittedProject) =>
+    post({ type: 'project', from: selfRef.current, project })
+
+  /** Host: show a YouTube or Drive video to everyone, or stop (null). */
+  const shareVideo = (href: string | null) =>
+    post({ type: 'video', from: selfRef.current, href })
+
   const endForAll = () =>
     post({
       type: 'end',
@@ -415,6 +528,8 @@ export function useRoom({
     sendReaction,
     announceBadge,
     sendControl,
+    shareVideo,
+    announceProject,
     endForAll,
   }
 }

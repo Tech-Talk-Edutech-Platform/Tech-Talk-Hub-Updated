@@ -15,11 +15,18 @@ const MIME_TYPES = [
 ]
 
 /**
- * ~1.5 Mbps video keeps an hour-long class near 700 MB, readable for screen
- * shares and coding, instead of the browser's default of 2.5+ Mbps.
+ * Compressed as it records, so there's nothing to process afterwards: VP9 at
+ * ~900 kbps and 15 fps, tuned for sharp text (contentHint "detail" below),
+ * with 48 kbps Opus for speech. An hour-long class comes to about 430 MB,
+ * down from ~700 MB at 1.5 Mbps and 30 fps, with code and slides as readable.
+ * Classes are mostly screens and slow movement, which 15 fps shows smoothly.
  */
-const VIDEO_BITS_PER_SECOND = 1_500_000
-const AUDIO_BITS_PER_SECOND = 96_000
+const VIDEO_BITS_PER_SECOND = 900_000
+const AUDIO_BITS_PER_SECOND = 48_000
+const FRAME_RATE = 15
+/** Bigger screens (4K, ultrawide) are scaled down to this. */
+const MAX_WIDTH = 1920
+const MAX_HEIGHT = 1080
 
 /** Chromium capture hints that the DOM typings don't describe yet. */
 type DisplayMediaOptions = DisplayMediaStreamOptions & {
@@ -93,7 +100,11 @@ export async function startRecording({
   const destination = audioContext.createMediaStreamDestination()
 
   const options: DisplayMediaOptions = {
-    video: { frameRate: 30 },
+    video: {
+      frameRate: { ideal: FRAME_RATE, max: 20 },
+      width: { max: MAX_WIDTH },
+      height: { max: MAX_HEIGHT },
+    },
     audio: true,
     preferCurrentTab: true,
     selfBrowserSurface: 'include',
@@ -110,6 +121,10 @@ export async function startRecording({
     throw error
   }
   if (audioContext.state === 'suspended') await audioContext.resume()
+  // Keep text sharp: the encoder spends its bits on detail, not motion.
+  for (const track of display.getVideoTracks()) {
+    if ('contentHint' in track) track.contentHint = 'detail'
+  }
 
   // Tab audio (the other participants, when this tab is shared) plus the mic.
   if (display.getAudioTracks().length) {

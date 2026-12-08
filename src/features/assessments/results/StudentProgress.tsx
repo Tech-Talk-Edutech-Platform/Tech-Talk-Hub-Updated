@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { supabase } from '../../../supabase'
 import { plannedDb } from '../../../lib/plannedDb'
 import type { Tables } from '../../../types/database'
+import { USER_COLUMNS, type ListedUser } from '../../../lib/userColumns'
 import { X } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 
@@ -10,7 +11,7 @@ import { toast } from 'react-hot-toast'
  * `users` has no course_name column, so it always renders empty. It stays
  * optional here rather than being removed, so the markup is unchanged.
  */
-type Student = Tables<'users'> & { course_name?: string | null }
+type Student = ListedUser & { course_name?: string | null }
 type Assignment = Tables<'student_assignments'>
 
 interface StudentListProps {
@@ -42,7 +43,7 @@ export default function StudentList({ tutorId }: StudentListProps) {
     const fetchStudents = async () => {
       const { data } = await supabase
         .from('users')
-        .select('*')
+        .select(USER_COLUMNS)
         .eq('assigned_tutor_id', tutorId)
         .order('created_at', { ascending: false })
 

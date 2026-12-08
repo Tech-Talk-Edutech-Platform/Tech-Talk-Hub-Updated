@@ -1,5 +1,6 @@
 import type { Activity } from '../../../../types/classroom'
 import { SectionEmpty } from './SectionEmpty'
+import { PlayLinkButton } from '../../ui/PlayLinkButton'
 
 type ActivitiesListProps = { activities: Activity[] }
 
@@ -45,6 +46,7 @@ export function ActivitiesList({ activities }: ActivitiesListProps) {
                 >
                   {activity.project}
                 </a>
+                <PlayLinkButton href={activity.project} />
               </>
             )}
           </div>

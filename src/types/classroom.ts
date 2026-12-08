@@ -17,6 +17,8 @@ export type Classroom = {
   recommendedMinutes: number
   /** Start time, length and first join: decides when people can join. */
   schedule: ClassSchedule
+  /** A trial class (booked by sales). */
+  trial?: boolean
 }
 
 export type Student = {
@@ -126,8 +128,12 @@ export type VideoPlatform = {
   label: string
   /** This app's own room. */
   builtIn?: boolean
-  joinUrl?: string
+  /** Example meeting link, shown when the tutor pastes theirs. */
+  linkHint?: string
 }
+
+/** The class moved to another platform: where, and the meeting link. */
+export type MovedClass = { platformId: string; url: string }
 
 export type ClassAlert = { id: string; label: string; sent: string }
 
@@ -234,6 +240,12 @@ export type RoomMessage =
   | { type: 'chat'; from: Participant; message: ChatMessage }
   | { type: 'reaction'; from: Participant; reaction: Reaction }
   | { type: 'badge'; from: Participant; award: BadgeAnnouncement }
+  /** A host moved the class elsewhere (or back here, when null). */
+  | { type: 'platform'; from: Participant; moved: MovedClass | null }
+  /** A host shows a YouTube or Drive video to everyone (or stops: null). */
+  | { type: 'video'; from: Participant; href: string | null }
+  /** A project was handed in; hosts add it to Class details. */
+  | { type: 'project'; from: Participant; project: SubmittedProject }
 
 /** Sent to the room when the teacher gives a badge, so everyone sees it. */
 export type BadgeAnnouncement = {
@@ -319,6 +331,8 @@ export type ClassEndReport = {
   details: string
   /** Roster ids ticked as attended (completed classes only). */
   attended: string[]
+  /** What was covered, as the labels ticked (completed classes only). */
+  covered: string[]
 }
 
 export type ClassEndInfo = {

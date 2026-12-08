@@ -191,6 +191,58 @@ export async function listQuestions(examId: string) {
   return data
 }
 
+/** One line of a marking rubric: what earns marks, and how many. */
+export type RubricCriterion = { criterion: string; points: number }
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** questions.rubric as a list; empty when the question has none. */
+export function parseRubric(value: unknown): RubricCriterion[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) =>
+    isPlainObject(item) &&
+    typeof item.criterion === 'string' &&
+    typeof item.points === 'number'
+      ? [{ criterion: item.criterion, points: item.points }]
+      : [],
+  )
+}
+
+/** answers.rubric_scores: points given per criterion, by position. */
+export function parseRubricScores(value: unknown): Record<number, number> {
+  const scores: Record<number, number> = {}
+  if (!isPlainObject(value)) return scores
+  for (const [key, points] of Object.entries(value)) {
+    if (typeof points === 'number' && /^\d+$/.test(key))
+      scores[Number(key)] = points
+  }
+  return scores
+}
+
+/** Ready-made rubrics to start from, by question type. */
+export const RUBRIC_TEMPLATES: Record<
+  Exclude<QuestionType, 'mcq'>,
+  RubricCriterion[]
+> = {
+  debug: [
+    { criterion: 'Code runs without errors', points: 2 },
+    { criterion: 'Solves the task', points: 3 },
+    { criterion: 'Readable: clear names and indentation', points: 1 },
+    { criterion: 'Explains the fix or approach', points: 1 },
+  ],
+  short: [
+    { criterion: 'Correct answer', points: 2 },
+    { criterion: 'Explains why', points: 1 },
+    { criterion: 'Uses the right terms', points: 1 },
+  ],
+  file: [
+    { criterion: 'Meets the brief', points: 2 },
+    { criterion: 'Works and is complete', points: 2 },
+    { criterion: 'Care and presentation', points: 1 },
+  ],
+}
+
 export type QuestionDraft = {
   id?: string
   examId: string
@@ -200,6 +252,8 @@ export type QuestionDraft = {
   correctAnswer: string | null
   marks: number
   position: number
+  /** undefined leaves the saved rubric alone; [] removes it. */
+  rubric?: RubricCriterion[]
 }
 
 export async function saveQuestion(draft: QuestionDraft) {
@@ -211,6 +265,11 @@ export async function saveQuestion(draft: QuestionDraft) {
     correct_answer: draft.type === 'mcq' ? draft.correctAnswer : null,
     marks: draft.marks,
     position: draft.position,
+    // Only sent when set or cleared, so questions without one still save
+    // before migration 20261208190000 adds the column.
+    ...(draft.rubric === undefined
+      ? {}
+      : { rubric: draft.rubric.length ? draft.rubric : null }),
   }
   const { error } = draft.id
     ? await supabase.from('questions').update(row).eq('id', draft.id)
@@ -304,12 +363,22 @@ export async function markAttempt(
   attemptId: string,
   marks: Record<string, number>,
   feedback: string,
+  /** Points per criterion, by question id: { [questionId]: { 0: 2 } }. */
+  rubric: Record<string, Record<number, number>> = {},
 ) {
-  const { data, error } = await supabase.rpc('mark_exam_attempt', {
-    p_attempt_id: attemptId,
-    p_marks: marks,
-    p_feedback: feedback,
-  })
+  const base = { p_attempt_id: attemptId, p_marks: marks, p_feedback: feedback }
+  const hasRubric = Object.keys(rubric).length > 0
+  const { data, error } = await supabase.rpc(
+    'mark_exam_attempt',
+    hasRubric ? { ...base, p_rubric: rubric } : base,
+  )
+  // Before migration 20261208190000 the function has no p_rubric: save the
+  // marks alone.
+  if (hasRubric && error?.code === 'PGRST202') {
+    const retry = await supabase.rpc('mark_exam_attempt', base)
+    if (retry.error) throw examError(retry.error)
+    return retry.data
+  }
   if (error) throw examError(error)
   return data
 }

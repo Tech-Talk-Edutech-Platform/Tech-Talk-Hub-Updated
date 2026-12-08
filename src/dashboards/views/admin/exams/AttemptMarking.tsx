@@ -9,6 +9,8 @@ import {
   examFileUrl,
   isQuestionType,
   markAttempt,
+  parseRubric,
+  parseRubricScores,
   QUESTION_TYPE_LABEL,
   type ExamQuestion,
   type Submission,
@@ -42,6 +44,28 @@ export function AttemptMarking({
     return start
   })
   const [feedback, setFeedback] = useState(submission.feedback ?? '')
+  // Points given per rubric line, by question.
+  const [rubricScores, setRubricScores] = useState<
+    Record<string, Record<number, number>>
+  >(() => {
+    const start: Record<string, Record<number, number>> = {}
+    for (const question of questions) {
+      const saved = parseRubricScores(answerFor(question.id)?.rubric_scores)
+      if (Object.keys(saved).length) start[question.id] = saved
+    }
+    return start
+  })
+  const scoreCriterion = (
+    questionId: string,
+    index: number,
+    points: number,
+  ) => {
+    const next = { ...rubricScores[questionId], [index]: points }
+    setRubricScores((current) => ({ ...current, [questionId]: next }))
+    // The question's marks are the rubric's points added up.
+    const total = Object.values(next).reduce((sum, value) => sum + value, 0)
+    setMarks((current) => ({ ...current, [questionId]: String(total) }))
+  }
 
   const save = useMutation({
     mutationFn: () => {
@@ -49,7 +73,7 @@ export function AttemptMarking({
       for (const [questionId, value] of Object.entries(marks)) {
         if (value.trim() !== '') numbers[questionId] = Number(value)
       }
-      return markAttempt(submission.id, numbers, feedback)
+      return markAttempt(submission.id, numbers, feedback, rubricScores)
     },
     onSuccess: (score) => {
       toast.success(`Marks saved: ${score} in total.`)
@@ -111,6 +135,8 @@ export function AttemptMarking({
         {questions.map((question, index) => {
           const answer = answerFor(question.id)
           const max = question.marks ?? 1
+          const rubric = parseRubric(question.rubric)
+          const scored = rubricScores[question.id] ?? {}
           const value = marks[question.id] ?? ''
           const number = Number(value)
           const bad =
@@ -164,6 +190,57 @@ export function AttemptMarking({
                 )}
               </div>
 
+              {rubric.length > 0 && (
+                <fieldset className="mt-3 space-y-2">
+                  <legend className={examLabelClass}>Rubric</legend>
+                  {rubric.map((row, criterionIndex) => (
+                    <div
+                      // oxlint-disable-next-line react/no-array-index-key -- rubric lines are fixed for this question and scored by position
+                      key={criterionIndex}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2 dark:border-white/10"
+                    >
+                      <span className="min-w-0 flex-1 text-sm text-slate-700 dark:text-slate-200">
+                        {row.criterion}
+                      </span>
+                      <fieldset className="flex flex-wrap gap-1">
+                        <legend className="sr-only">
+                          Points for {row.criterion}
+                        </legend>
+                        {Array.from(
+                          { length: Math.min(row.points, 10) + 1 },
+                          (_, step) =>
+                            row.points <= 10
+                              ? step
+                              : Math.round((step / 10) * row.points),
+                        ).map((points) => {
+                          const picked = scored[criterionIndex] === points
+                          return (
+                            <button
+                              key={points}
+                              type="button"
+                              aria-pressed={picked}
+                              onClick={() =>
+                                scoreCriterion(
+                                  question.id,
+                                  criterionIndex,
+                                  points,
+                                )
+                              }
+                              className={`h-8 min-w-8 rounded-lg px-2 text-xs font-bold tabular-nums transition ${
+                                picked
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'border border-slate-200 text-slate-600 hover:border-indigo-300 dark:border-white/10 dark:text-slate-300'
+                              }`}
+                            >
+                              {points}
+                            </button>
+                          )
+                        })}
+                      </fieldset>
+                    </div>
+                  ))}
+                </fieldset>
+              )}
               <div className="mt-3 flex items-center gap-2">
                 <label
                   htmlFor={`mark-${submission.id}-${question.id}`}
@@ -184,6 +261,8 @@ export function AttemptMarking({
                       [question.id]: event.target.value,
                     }))
                   }
+                  // With a rubric, marks are its points added up.
+                  readOnly={rubric.length > 0}
                   aria-invalid={bad}
                   className={`${examInputClass} mt-0 w-24`}
                 />

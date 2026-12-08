@@ -204,6 +204,9 @@ export function useMyPhone(userId: string) {
   return useQuery({
     queryKey: followUpKeys.me,
     queryFn: async () => {
+      const mine = await supabase.rpc('my_phone')
+      if (!mine.error) return mine.data ?? null
+      // Before migration 20261208140000 the column could still be read directly.
       const { data } = await supabase
         .from('users')
         .select('phone')

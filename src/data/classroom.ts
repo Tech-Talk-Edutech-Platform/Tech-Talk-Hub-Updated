@@ -26,13 +26,23 @@ export const BUILT_IN_PLATFORM: VideoPlatform = {
 /** "Switch Video Platform" options. */
 export const PLATFORMS: VideoPlatform[] = [
   BUILT_IN_PLATFORM,
-  { id: 'pencil', name: 'pencil', label: 'Pencil' },
-  { id: 'zoom', name: 'zoom', label: 'Zoom', joinUrl: 'https://zoom.us/join' },
+  {
+    id: 'pencil',
+    name: 'pencil',
+    label: 'Pencil',
+    linkHint: 'https://my.pencilapp.com/…',
+  },
+  {
+    id: 'zoom',
+    name: 'zoom',
+    label: 'Zoom',
+    linkHint: 'https://zoom.us/j/1234567890',
+  },
   {
     id: 'meet',
     name: 'meet',
     label: 'Google Meet',
-    joinUrl: 'https://meet.google.com/',
+    linkHint: 'https://meet.google.com/abc-defg-hij',
   },
 ]
 
@@ -43,6 +53,27 @@ export const END_COMPLETED_VIA: EndReason[] = [
     label: `Moved to ${platform.label}`,
   })),
   { id: 'mobile', label: 'Class finished on mobile' },
+]
+
+/** End class › What was covered, for a regular class. */
+export const END_COVERED = [
+  'Recapped the last class',
+  'Taught today’s new concept',
+  'Student built or coded it themselves',
+  'Student finished and saved their project',
+  'Answered the student’s questions',
+  'Set practice or homework for next time',
+  'Told the student what comes next',
+]
+
+/** End class › What was covered, for a trial class. */
+export const END_COVERED_TRIAL = [
+  'Introduced myself and the course',
+  'Checked the student’s level',
+  'Student built their first project',
+  'Showed the parent what the student built',
+  'Answered the parent’s and student’s questions',
+  'Handed over to the academic counsellor for next steps',
 ]
 
 /** End class › Class not completed: why. */

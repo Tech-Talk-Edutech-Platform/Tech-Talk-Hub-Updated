@@ -150,6 +150,23 @@ export function SessionActivityPanel({ session }: { session: SessionRow }) {
               {session.end_details}
             </p>
           )}
+          {session.covered?.length ? (
+            <div className="mt-2">
+              <p className="text-xs font-bold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Covered in class
+              </p>
+              <ul className="mt-1 flex flex-wrap gap-1.5">
+                {session.covered.map((label) => (
+                  <li
+                    key={label}
+                    className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300"
+                  >
+                    {label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
       )}
 

@@ -18,6 +18,11 @@ import AddUserModal from '../../../features/accounts/AddUserModal'
 import { toast } from 'react-hot-toast'
 import { Constants } from '../../../types/database'
 import type { Database } from '../../../types/database'
+import {
+  isMissingColumn,
+  USER_COLUMNS,
+  USER_COLUMNS_WITH_COUNTRY,
+} from '../../../lib/userColumns'
 import { ADMIN_ROLES, ASSIGNABLE_ROLES, roleLabel } from '../../../types/roles'
 import { getErrorMessage } from '../../../lib/getErrorMessage'
 
@@ -85,9 +90,18 @@ function formatJoinedDate(value: string | null | undefined) {
 }
 
 async function loadUsers(): Promise<AdminUser[]> {
+  const withCountry = await supabase
+    .from('users')
+    .select(USER_COLUMNS_WITH_COUNTRY)
+    .order('created_at', { ascending: false })
+  if (!isMissingColumn(withCountry.error)) {
+    if (withCountry.error) throw withCountry.error
+    return withCountry.data
+  }
+  // No country column until migration 20261208130000 is applied.
   const { data, error } = await supabase
     .from('users')
-    .select('*')
+    .select(USER_COLUMNS)
     .order('created_at', { ascending: false })
   if (error) throw error
   return data

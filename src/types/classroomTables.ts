@@ -110,6 +110,7 @@ export type ClassroomTables = {
       ended_at: string | null
       end_reason: string | null
       end_details: string | null
+      covered: string[] | null
       elapsed_seconds: number | null
       /** The trial booking this classroom was made for (20261117150000). */
       trial_booking_id: string | null
@@ -240,6 +241,22 @@ export type ClassroomFunctions = {
    * Phone numbers of one class's roster, for admins only; no rows for anyone
    * else (migration 20261208120000).
    */
+  /** A student or trial guest hands in their own project (20261208150000). */
+  classroom_submit_own_project: {
+    Args: {
+      p_room_code: string
+      p_name: string
+      p_activity: string
+      p_url: string
+      p_note?: string | null
+    }
+    Returns: {
+      id: string
+      created_at: string
+      session_student_id: string
+      student_name: string
+    }[]
+  }
   classroom_roster_phones: {
     Args: { p_session_id: string }
     Returns: { id: string; phone: string | null }[]

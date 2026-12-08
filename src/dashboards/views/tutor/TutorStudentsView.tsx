@@ -17,6 +17,11 @@ import {
 import { supabase } from '../../../supabase'
 import { toast } from 'react-hot-toast'
 import type { Tables } from '../../../types/database'
+import {
+  isMissingColumn,
+  USER_COLUMNS,
+  USER_COLUMNS_WITH_COUNTRY,
+} from '../../../lib/userColumns'
 import { quizOptions } from '../../../lib/quiz'
 import { Avatar } from '../../../components/ui/Avatar'
 import { StudentProfileCard } from './StudentProfileCard'
@@ -125,11 +130,19 @@ export default function TutorStudentsView({
       if (!userId) return
       setLoadingStudents(true)
       try {
-        const { data, error } = await supabase
+        const withCountry = await supabase
           .from('users')
-          .select('*')
+          .select(USER_COLUMNS_WITH_COUNTRY)
           .eq('assigned_tutor_id', userId)
           .eq('role', 'student')
+        // No country column until migration 20261208130000 is applied.
+        const { data, error } = isMissingColumn(withCountry.error)
+          ? await supabase
+              .from('users')
+              .select(USER_COLUMNS)
+              .eq('assigned_tutor_id', userId)
+              .eq('role', 'student')
+          : withCountry
 
         if (error) throw error
         setStudents(data || [])

@@ -467,6 +467,7 @@ export async function loadClassroom(roomCode: string): Promise<ClassroomData> {
       teacher: { name: teacherName, initial: initialOf(teacherName) },
       sessionId: session.id,
       status: session.status,
+      trial: Boolean(session.trial_booking_id),
       recommendedMinutes:
         agendaMinutes(classMaterial) || session.duration_minutes || 60,
       schedule: {
@@ -555,6 +556,33 @@ export async function saveProject(sessionId: string, project: NewProject) {
     .single()
   if (error) fail(error, 'Couldn’t save the project.')
   return { id: data.id, at: Date.parse(data.created_at) }
+}
+
+/**
+ * A student or trial guest hands in their own project. The database works out
+ * whose it is from the class list (migration 20261208150000).
+ */
+export async function submitOwnProject(
+  roomCode: string,
+  project: { name: string; activity: string; link: string; note: string },
+) {
+  const { data, error } = await plannedDb.rpc('classroom_submit_own_project', {
+    p_room_code: roomCode,
+    p_name: project.name,
+    p_activity: project.activity,
+    p_url: project.link,
+    p_note: project.note || null,
+  })
+  if (isMissingSchema(error)) return null
+  if (error) fail(error, 'Couldn’t save the project.')
+  const [row] = data ?? []
+  if (!row) return null
+  return {
+    id: row.id,
+    at: Date.parse(row.created_at),
+    studentId: row.session_student_id,
+    studentName: row.student_name,
+  }
 }
 
 export async function saveAlert(
@@ -665,16 +693,25 @@ export async function saveSessionEnd(
   elapsedMs: number,
   students: Student[],
 ) {
-  const { error } = await plannedDb
-    .from('classroom_sessions')
-    .update({
-      status: report.outcome === 'completed' ? 'completed' : 'not_completed',
-      ended_at: new Date().toISOString(),
-      end_reason: report.reasonId,
-      end_details: report.details.trim() || null,
-      elapsed_seconds: Math.round(elapsedMs / 1000),
-    })
-    .eq('id', sessionId)
+  const ending = {
+    status: report.outcome === 'completed' ? 'completed' : 'not_completed',
+    ended_at: new Date().toISOString(),
+    end_reason: report.reasonId,
+    end_details: report.details.trim() || null,
+    elapsed_seconds: Math.round(elapsedMs / 1000),
+  } as const
+  const saveEnd = (covered?: string[]) =>
+    plannedDb
+      .from('classroom_sessions')
+      .update(covered ? { ...ending, covered } : ending)
+      .eq('id', sessionId)
+  let { error } = await saveEnd(
+    report.covered.length ? report.covered : undefined,
+  )
+  // No covered column until migration 20261208160000 is applied.
+  if (error && report.covered.length && /covered/.test(error.message)) {
+    ;({ error } = await saveEnd())
+  }
   if (error) fail(error, 'Couldn’t save the class report.')
 
   if (!students.length) return

@@ -13,6 +13,7 @@ import {
 import { RecordingLink } from '../../../lib/classroom/recordingLink'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import { StudentInsights } from '../../insights/StudentInsights'
+import { XpCard } from '../../../features/xp/XpCard'
 import { CopyRecordingLinkButton } from '../../../components/recordings/CopyRecordingLinkButton'
 import type { Tables } from '../../../types/database'
 import { StudentBadgesCard } from './StudentClassroomView'
@@ -115,6 +116,9 @@ export default function StudentHomeView({
 
         {/* The next class (with Join) is in the insights above; the full
             upcoming list lives in My Classroom › Upcoming. */}
+
+        {/* XP and level, from classes, badges, projects and exams */}
+        <XpCard studentId={userId} />
 
         {/* Badges given in class (users.badges) */}
         <StudentBadgesCard userId={userId} />

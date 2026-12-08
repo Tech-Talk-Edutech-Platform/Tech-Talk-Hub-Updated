@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { RemoteVideoTrack } from 'livekit-client'
 import type { LocalMedia } from '../../../hooks/classroom/useLocalMedia'
@@ -50,7 +51,12 @@ type StageProps = {
   panel: PanelName | null
   onTogglePanel: (name: PanelName) => void
   platform: VideoPlatform
-  onSwitchBack: () => void
+  /** The meeting link while the class is on another platform. */
+  meetingUrl: string | null
+  /** Hosts only: bring the class back to this room. */
+  onSwitchBack?: () => void
+  /** Drawn over the video, e.g. a YouTube video playing in the room. */
+  overlay?: ReactNode
   onOpenSettings?: () => void
   moreActions: MenuAction[]
 }
@@ -78,7 +84,9 @@ export function Stage({
   panel,
   onTogglePanel,
   platform,
+  meetingUrl,
   onSwitchBack,
+  overlay,
   onOpenSettings,
   moreActions,
 }: StageProps) {
@@ -132,9 +140,11 @@ export function Stage({
         }}
       />
 
+      {overlay}
       {external ? (
         <ExternalPlatformNotice
           platform={platform}
+          url={meetingUrl}
           onSwitchBack={onSwitchBack}
         />
       ) : onCamera.length === 0 ? (

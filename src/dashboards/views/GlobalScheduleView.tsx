@@ -3,13 +3,14 @@ import FullCalendar from '@fullcalendar/react'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
-import type { EventClickArg } from '@fullcalendar/core'
+import type { EventApi, EventClickArg } from '@fullcalendar/core'
 import type { DateClickArg } from '@fullcalendar/interaction'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../supabase'
 import { queryKeys } from '../../lib/queryClient'
 import { useNow } from '../../hooks/useNow'
 import type { Tables, TablesUpdate } from '../../types/database'
+import { USER_COLUMNS, type ListedUser } from '../../lib/userColumns'
 import { Modal } from '../../components/ui/Modal'
 import { InsightsError, InsightsStale } from '../insights/InsightsError'
 import {
@@ -57,7 +58,7 @@ import { AvailabilitySeriesModal } from '../../features/availability/Availabilit
 import { ClassRecordsPanel } from '../../features/classRecords/ClassRecordsPanel'
 import { useClassRecords } from '../../features/classRecords/api'
 
-type AppUser = Tables<'users'>
+type AppUser = ListedUser
 type Lead = Tables<'leads'>
 type CalendarEvent = Tables<'calendar_events'>
 type Attendance = Tables<'event_attendance'>
@@ -119,6 +120,19 @@ const getErrorMessage = (error: unknown): string => {
     return error.details
   return 'Something went wrong. Please try again.'
 }
+const clockTime = (at: Date) =>
+  at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+
+/** "Tue 9 Dec, 15:00–16:00" for the move dialog. */
+function moveRange(start: Date, end: Date) {
+  const day = start.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  })
+  return `${day}, ${clockTime(start)}–${clockTime(end)}`
+}
+
 const isFreeSlot = (event: CalendarEvent | null | undefined): boolean =>
   event?.title === 'Free Slot' &&
   !event?.class_id &&
@@ -163,6 +177,25 @@ function splitAttendance(rows: EventWithAttendance[]) {
 }
 
 /**
+ * Students see some of their tutor's open slots, not the whole diary: the
+ * next two weeks, nothing too soon to prepare for, a few a day.
+ */
+const STUDENT_SLOT_DAYS = 14
+const STUDENT_SLOT_LEAD_HOURS = 12
+const STUDENT_SLOTS_PER_DAY = 3
+
+/** The earliest few open slots of each day; `slots` is sorted by start. */
+function someSlots<T extends { start_time: string }>(slots: T[]): T[] {
+  const perDay = new Map<string, number>()
+  return slots.filter((slot) => {
+    const day = new Date(slot.start_time).toDateString()
+    const count = perDay.get(day) ?? 0
+    perDay.set(day, count + 1)
+    return count < STUDENT_SLOTS_PER_DAY
+  })
+}
+
+/**
  * The events a tutor or student is part of: a tutor's own slots and classes;
  * a student's classes plus their own tutor's open slots to request.
  */
@@ -202,9 +235,19 @@ async function loadOwnEvents(profile: AppUser) {
       .select('*, event_attendance(*)')
       .eq('tutor_id', profile.assigned_tutor_id)
       .eq('title', 'Free Slot')
-      .gte('start_time', new Date().toISOString())
+      .gte(
+        'start_time',
+        new Date(
+          Date.now() + STUDENT_SLOT_LEAD_HOURS * 3_600_000,
+        ).toISOString(),
+      )
+      .lt(
+        'start_time',
+        new Date(Date.now() + STUDENT_SLOT_DAYS * 86_400_000).toISOString(),
+      )
+      .order('start_time', { ascending: true })
     if (error) throw error
-    openSlots = data
+    openSlots = someSlots(data)
   }
 
   const byId = new Map<string, EventWithAttendance>()
@@ -222,14 +265,14 @@ const isMissingTable = (error: unknown, table: string) =>
 
 async function loadUsers(admin: boolean, ids: string[]): Promise<AppUser[]> {
   if (admin) {
-    const { data, error } = await supabase.from('users').select('*')
+    const { data, error } = await supabase.from('users').select(USER_COLUMNS)
     if (error) throw error
     return data
   }
   return inChunks(ids, async (chunk) => {
     const { data, error } = await supabase
       .from('users')
-      .select('*')
+      .select(USER_COLUMNS)
       .in('id', chunk)
     if (error) throw error
     return data
@@ -280,7 +323,7 @@ async function loadSchedule(
     }
     const { data: myProfile, error: profileError } = await supabase
       .from('users')
-      .select('*')
+      .select(USER_COLUMNS)
       .eq('id', authData.user.id)
       .maybeSingle()
     if (profileError) throw profileError
@@ -417,6 +460,13 @@ export default function GlobalScheduleView({
   const [availabilityAt, setAvailabilityAt] = useState<Date | null>(null)
   const [showCancelled, setShowCancelled] = useState(false)
   const [cancelledInfo, setCancelledInfo] = useState<string | null>(null)
+  // A slot or class dragged to a new time, waiting for "Move".
+  const [pendingMove, setPendingMove] = useState<{
+    event: CalendarEvent
+    start: Date
+    end: Date
+    revert: () => void
+  } | null>(null)
   const [meetingLinkDraft, setMeetingLinkDraft] = useState('')
   const [selectedStudentToMerge, setSelectedStudentToMerge] = useState('')
   const [reassignTutorId, setReassignTutorId] = useState('')
@@ -443,6 +493,7 @@ export default function GlobalScheduleView({
   const refreshing = scheduleQuery.isFetching && !scheduleQuery.isPending
   const snapshot = scheduleQuery.data ?? null
   const authUser = snapshot?.authUser ?? null
+  const authUserId = authUser?.id ?? null
   const profile = snapshot?.profile ?? null
 
   const hasSchedule = snapshot !== null
@@ -620,6 +671,13 @@ export default function GlobalScheduleView({
         else if (event.booking_status === 'pending') color = '#d97706'
         else if (event.session_status === 'completed') color = '#64748b'
         else if (event.class_type === 'trial') color = '#db2777'
+        // Drag to move: admins move any class or slot that hasn't started;
+        // tutors move their own open slots. Open slots can also be resized.
+        const movable =
+          new Date(event.start_time).getTime() > now &&
+          event.booking_status !== 'cancelled' &&
+          (event.session_status ?? 'scheduled') === 'scheduled' &&
+          (admin || (tutor && isFree && event.tutor_id === authUserId))
         return {
           id: event.id,
           title,
@@ -627,8 +685,11 @@ export default function GlobalScheduleView({
           end: event.end_time,
           backgroundColor: color,
           borderColor: color,
+          startEditable: movable,
+          durationEditable: movable && isFree,
           extendedProps: {
             tutorName,
+            tutorId: event.tutor_id,
             attendeeCount: attendees.length,
           },
         }
@@ -645,6 +706,7 @@ export default function GlobalScheduleView({
             new Date(now + OPEN_ENDED_DAYS * 86_400_000).toISOString(),
           display: 'background',
           backgroundColor: '#94a3b8',
+          extendedProps: { tutorId: period.tutorId },
         }
       }),
       ...cancelledRecords.map((record) => {
@@ -678,6 +740,8 @@ export default function GlobalScheduleView({
       attendanceByEvent,
       periods,
       admin,
+      tutor,
+      authUserId,
       now,
       cancelledRecords,
     ],
@@ -1070,6 +1134,83 @@ export default function GlobalScheduleView({
     setMeetingLinkDraft(event.meet_link || '')
   }
 
+  // Dropped or resized on the calendar: ask before saving.
+  const handleEventMove = (info: { event: EventApi; revert: () => void }) => {
+    const event = calendarEvents.find((e) => e.id === info.event.id)
+    const { start, end } = info.event
+    if (!event || !start || !end) {
+      info.revert()
+      return
+    }
+    setPendingMove({ event, start, end, revert: info.revert })
+  }
+
+  const cancelMove = () => {
+    pendingMove?.revert()
+    setPendingMove(null)
+  }
+
+  const confirmMove = async () => {
+    if (!pendingMove) return
+    const { event, start, end, revert } = pendingMove
+    setPendingMove(null)
+    setSaving(true)
+    try {
+      if (start.getTime() <= Date.now())
+        throw new Error('Pick a time in the future.')
+      if (event.tutor_id) {
+        // The same 15-minute break rule as reassigning a tutor.
+        const { data: conflicts, error: conflictError } = await supabase
+          .from('calendar_events')
+          .select('id')
+          .eq('tutor_id', event.tutor_id)
+          .neq('id', event.id)
+          .neq('booking_status', 'cancelled')
+          .lt(
+            'start_time',
+            new Date(end.getTime() + BREAK_MINUTES * 60000).toISOString(),
+          )
+          .gt(
+            'end_time',
+            new Date(start.getTime() - BREAK_MINUTES * 60000).toISOString(),
+          )
+          .limit(1)
+        if (conflictError) throw conflictError
+        if (conflicts.length)
+          throw new Error(
+            'That time clashes with another class or slot for this tutor (they need a 15-minute break between them).',
+          )
+      }
+      const { error } = await supabase
+        .from('calendar_events')
+        .update({
+          start_time: start.toISOString(),
+          end_time: end.toISOString(),
+        })
+        .eq('id', event.id)
+      if (error) throw error
+      if (event.class_id) {
+        const { error: classError } = await supabase
+          .from('classes')
+          .update({ scheduled_at: start.toISOString() })
+          .eq('id', event.class_id)
+        if (classError) throw classError
+      }
+      toast.success(
+        isFreeSlot(event)
+          ? 'Slot moved.'
+          : 'Class moved. Reminders and the classroom follow the new time.',
+      )
+      await reload()
+    } catch (error) {
+      revert()
+      console.error(error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   // A click on empty calendar time opens "Create available slots" there.
   const handleDateClick = (arg: DateClickArg) => {
     const at = new Date(arg.date)
@@ -1297,6 +1438,13 @@ export default function GlobalScheduleView({
               selectable={false}
               events={fullCalendarEvents}
               eventClick={handleEventClick}
+              eventDrop={handleEventMove}
+              eventResize={handleEventMove}
+              eventAllow={(span) => span.start.getTime() > Date.now()}
+              eventOverlap={(still, moving) =>
+                still.extendedProps.tutorId !== moving?.extendedProps.tutorId
+              }
+              snapDuration="00:15:00"
               dateClick={admin || tutor ? handleDateClick : undefined}
               slotMinTime="07:00:00"
               slotMaxTime="21:00:00"
@@ -1950,6 +2098,60 @@ export default function GlobalScheduleView({
             void reload()
           }}
         />
+      )}
+
+      {pendingMove && (
+        <Modal
+          size="compact"
+          closeLabel="Keep the old time"
+          title={
+            isFreeSlot(pendingMove.event)
+              ? 'Move this slot?'
+              : 'Move this class?'
+          }
+          onClose={cancelMove}
+        >
+          <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">
+            <strong className="text-slate-800 dark:text-slate-100">
+              {isFreeSlot(pendingMove.event)
+                ? 'Open slot'
+                : pendingMove.event.title || 'Class'}
+            </strong>{' '}
+            moves from{' '}
+            {moveRange(
+              new Date(pendingMove.event.start_time),
+              new Date(pendingMove.event.end_time),
+            )}{' '}
+            to{' '}
+            <strong className="text-slate-800 dark:text-slate-100">
+              {moveRange(pendingMove.start, pendingMove.end)}
+            </strong>
+            .
+          </p>
+          {!isFreeSlot(pendingMove.event) && (
+            <p className="mt-3 text-sm leading-6 text-slate-500 dark:text-slate-400">
+              The tutor, the family and the classroom get the new time, and it
+              shows under Class records as rescheduled.
+            </p>
+          )}
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={cancelMove}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold dark:border-white/10"
+            >
+              Keep the old time
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void confirmMove()}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-extrabold text-white"
+            >
+              Move
+            </button>
+          </div>
+        </Modal>
       )}
 
       {cancelledInfo && (
