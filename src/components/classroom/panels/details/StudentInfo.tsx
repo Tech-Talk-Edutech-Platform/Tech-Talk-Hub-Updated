@@ -13,6 +13,10 @@ import {
   Phone,
   User,
 } from 'lucide-react'
+import {
+  classCopyText,
+  type ClassCopyInfo,
+} from '../../../../lib/classroom/classCopy'
 import { copyText } from '../../../../lib/classroom/clipboard'
 import { formatStudentTime } from '../../../../lib/classroom/time'
 import type { Student } from '../../../../types/classroom'
@@ -25,6 +29,7 @@ type StudentInfoProps = {
   now: number
   onOpenAiTools: () => void
   onGiveBadge: () => void
+  classInfo?: ClassCopyInfo
 }
 
 /**
@@ -36,21 +41,12 @@ export function StudentInfo({
   now,
   onOpenAiTools,
   onGiveBadge,
+  classInfo,
 }: StudentInfoProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLButtonElement>(null)
 
-  const location = [student.city, student.country].filter(Boolean).join(', ')
-  const summary = [
-    student.grade ? `${student.name} (${student.grade})` : student.name,
-    student.studentId && `Student ID: ${student.studentId}`,
-    location && `Location: ${location}`,
-    student.language && `Language: ${student.language}`,
-    student.specialRequirement &&
-      `Special requirement: ${student.specialRequirement}`,
-  ]
-    .filter(Boolean)
-    .join('\n')
+  const summary = classCopyText(student, classInfo)
 
   const menuItems = [
     ...(student.studentId
@@ -83,9 +79,9 @@ export function StudentInfo({
         </div>
         <button
           type="button"
-          onClick={() => copyText(summary, 'Student details copied')}
-          aria-label="Copy student details"
-          title="Copy student details"
+          onClick={() => copyText(summary, 'Class and student details copied')}
+          aria-label="Copy class and student details"
+          title="Copy class and student details (for Reschedule)"
           className="press grid size-8 place-items-center rounded-md text-brand hover:bg-white"
         >
           <Copy size={16} strokeWidth={2} aria-hidden="true" />

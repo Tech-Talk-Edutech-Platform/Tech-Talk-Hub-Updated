@@ -37,8 +37,13 @@ type EndClassModalProps = {
   students: Student[]
   /** The planned class length; ending earlier asks the teacher to double-check. */
   recommendedMinutes: number
-  /** Names of the other people in the room now; matching students start ticked. */
+  /** Names of everyone who joined during the class; matching students start ticked. */
   present: string[]
+  /**
+   * Nobody but the host joined this room. The class can't be marked completed
+   * here, only somewhere else (moved to Zoom, finished on mobile).
+   */
+  nobodyJoined?: boolean
   /** The current video platform; a class moved elsewhere starts as "Moved to …". */
   platformId: string
 }
@@ -56,6 +61,7 @@ export function EndClassModal({
   students,
   recommendedMinutes,
   present,
+  nobodyJoined = false,
   platformId,
 }: EndClassModalProps) {
   const [step, setStep] = useState<'confirm' | 'reason'>('confirm')
@@ -93,8 +99,17 @@ export function EndClassModal({
   const missed = END_NOT_COMPLETED.find((option) => option.id === missedReason)
 
   let problem: { field: Field; message: string } | null = null
+  // Completed in this room needs someone to have joined it.
+  const noShowBlocked =
+    outcome === 'completed' && nobodyJoined && completedVia === null
   if (!outcome) {
     problem = { field: 'outcome', message: 'Choose a reason to end the class.' }
+  } else if (noShowBlocked) {
+    problem = {
+      field: 'outcome',
+      message:
+        'No student joined this room, so it can’t be marked completed here. Pick where the class finished, or choose Class not completed › Student didn’t show up.',
+    }
   } else if (
     outcome === 'completed' &&
     students.length > 0 &&
@@ -307,6 +322,11 @@ export function EndClassModal({
                   checked={outcome === 'completed'}
                   onChange={() => chooseOutcome('completed')}
                   label="Class completed successfully"
+                  hint={
+                    nobodyJoined
+                      ? 'No student joined this room. Only possible if the class finished somewhere else.'
+                      : undefined
+                  }
                 />
                 {outcome === 'completed' && (
                   <fieldset className="reveal mt-2.5 ml-5 space-y-2">

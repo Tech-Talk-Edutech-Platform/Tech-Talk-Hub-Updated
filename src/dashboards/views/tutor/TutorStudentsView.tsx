@@ -31,6 +31,7 @@ interface Student {
   picture?: string | null
   user_metadata?: Record<string, unknown>
   time_zone?: string | null
+  country?: string | null
   parent_id?: string | null
   created_at?: string | null
   subscription_tier?: string | null
@@ -572,6 +573,7 @@ export default function TutorStudentsView({
                   email: selectedStudent.email ?? null,
                   avatarUrl: selectedStudent.avatar_url ?? null,
                   timeZone: selectedStudent.time_zone ?? null,
+                  country: selectedStudent.country ?? null,
                   parentId: selectedStudent.parent_id ?? null,
                   joinedAt: selectedStudent.created_at ?? null,
                   plan: selectedStudent.subscription_tier ?? null,

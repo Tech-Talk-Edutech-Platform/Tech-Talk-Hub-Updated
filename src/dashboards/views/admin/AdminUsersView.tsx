@@ -35,6 +35,8 @@ interface AdminUser {
   classes_per_week?: number | string | null
   classes_remaining?: number | string | null
   created_at?: string | null
+  /** Migration 20261208130000; undefined until it's applied. */
+  country?: string | null
 }
 
 interface TutorOption {
@@ -50,6 +52,24 @@ interface CourseOption {
 function toUserRole(value: string): UserRole | undefined {
   return Constants.public.Enums.user_role.find((role) => role === value)
 }
+
+/** Countries offered in the Country field; anything else can be typed. */
+const COUNTRY_SUGGESTIONS = [
+  'Kenya',
+  'Uganda',
+  'Tanzania',
+  'Rwanda',
+  'Ghana',
+  'Nigeria',
+  'South Africa',
+  'Ethiopia',
+  'Zambia',
+  'United States',
+  'United Kingdom',
+  'Canada',
+  'United Arab Emirates',
+  'India',
+]
 
 /** "Admins" in the role filter covers all three admin roles. */
 const ADMIN_FILTER = 'admins'
@@ -156,9 +176,15 @@ export default function AdminUsersView() {
     // Only students have a plan, tutor and course; the database keeps the plan
     // empty for everyone else, so changing someone's role clears it.
     const isStudent = editingUser.role === 'student'
+    // Sent only when changed, so saving still works before the country
+    // migration is applied.
+    const country = editingUser.country?.trim() || null
+    const savedCountry =
+      users.find((u) => u.id === editingUser.id)?.country ?? null
     const { error } = await supabase
       .from('users')
       .update({
+        ...(country !== savedCountry ? { country } : {}),
         full_name: editingUser.full_name.trim(),
         role: editingUser.role,
         is_active: editingUser.is_active,
@@ -413,6 +439,11 @@ export default function AdminUsersView() {
                       {user.full_name || 'Unnamed'}
                     </p>
                     <p className="text-[11px] text-slate-400">{user.email}</p>
+                    {user.country && (
+                      <p className="mt-0.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                        {user.country}
+                      </p>
+                    )}
                   </td>
                   <td className="p-4">
                     <span className="rounded-lg border border-purple-100 bg-purple-50 px-2.5 py-1 text-[10px] font-black tracking-wider text-purple-600 uppercase dark:border-purple-500/20 dark:bg-purple-500/10 dark:text-purple-400">
@@ -529,6 +560,37 @@ export default function AdminUsersView() {
                   }
                   className="w-full rounded-2xl border border-slate-200/60 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-900 outline-hidden focus:border-purple-500 dark:border-white/10 dark:bg-white/5 dark:text-white"
                 />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-user-country"
+                  className="mb-1.5 block text-xs font-black tracking-wider text-slate-500 uppercase"
+                >
+                  Country
+                </label>
+                <input
+                  id="edit-user-country"
+                  type="text"
+                  list="edit-user-country-options"
+                  autoComplete="off"
+                  placeholder="e.g. Kenya"
+                  value={editingUser.country ?? ''}
+                  onChange={(e) =>
+                    setEditingUser({
+                      ...editingUser,
+                      country: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-2xl border border-slate-200/60 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-900 outline-hidden focus:border-purple-500 dark:border-white/10 dark:bg-white/5 dark:text-white"
+                />
+                <datalist id="edit-user-country-options">
+                  {COUNTRY_SUGGESTIONS.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </datalist>
               </div>
 
               <div>

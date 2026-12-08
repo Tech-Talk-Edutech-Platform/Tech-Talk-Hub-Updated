@@ -169,9 +169,44 @@ export const toBadge = (row: ClassroomRow<'classroom_badges'>): Badge => ({
   ornament: asBadgeOrnament(row.ornament),
 })
 
-export const toStudent = (
-  row: ClassroomRow<'classroom_session_students'>,
-): Student => ({
+/**
+ * The roster columns everyone signed in may read. Phone numbers are for
+ * admins only (migration 20261208120000): they come from
+ * classroom_roster_phones() and are merged in by withPhones.
+ */
+export const ROSTER_COLUMNS =
+  'id, session_id, student_id, lead_id, display_name, grade, student_code, email, country, city, time_zone, language, source, interests, special_requirement, position, attended, created_at'
+
+type RosterRead = Omit<ClassroomRow<'classroom_session_students'>, 'phone'> & {
+  phone?: string | null
+}
+
+/** Admins: add the roster's phone numbers. Anyone else gets none. */
+async function withPhones<Row extends { id: string; phone?: string | null }>(
+  sessionId: string,
+  rows: Row[],
+): Promise<Row[]> {
+  const { data, error } = await plannedDb.rpc('classroom_roster_phones', {
+    p_session_id: sessionId,
+  })
+  let phones: { id: string; phone: string | null }[] = data ?? []
+  if (error) {
+    // Before the migration, admins can still read the column directly.
+    if (!isMissingFunction(error)) return rows
+    const direct = await plannedDb
+      .from('classroom_session_students')
+      .select('id, phone')
+      .eq('session_id', sessionId)
+    phones = direct.data ?? []
+  }
+  const byId = new Map(phones.map((row) => [row.id, row.phone]))
+  return rows.map((row) => ({ ...row, phone: byId.get(row.id) ?? null }))
+}
+
+const isMissingFunction = (error: { code?: string }) =>
+  error.code === 'PGRST202' || error.code === '42883'
+
+export const toStudent = (row: RosterRead): Student => ({
   id: row.id,
   userId: row.student_id,
   name: row.display_name,
@@ -240,6 +275,7 @@ const initialOf = (name: string) => name.trim().charAt(0).toUpperCase() || '?'
 const ANONYMOUS: ClassroomViewer = {
   userId: null,
   name: null,
+  role: null,
   isStaff: false,
   isAdmin: false,
   canHost: false,
@@ -260,6 +296,7 @@ export async function loadViewer(): Promise<ClassroomViewer> {
   return {
     userId: session.user.id,
     name: data?.full_name?.trim() || null,
+    role: role || null,
     isStaff: STAFF_ROLES.has(role),
     isAdmin: ADMIN_ROLES.has(role),
     // Narrowed per room in loadClassroom.
@@ -370,7 +407,7 @@ export async function loadClassroom(roomCode: string): Promise<ClassroomData> {
     await Promise.all([
       plannedDb
         .from('classroom_session_students')
-        .select('*')
+        .select(ROSTER_COLUMNS)
         .eq('session_id', session.id)
         .order('position'),
       materialId
@@ -415,7 +452,9 @@ export async function loadClassroom(roomCode: string): Promise<ClassroomData> {
   if (awards.error) fail(awards.error, 'Couldn’t load the badges given.')
   if (projects.error) fail(projects.error, 'Couldn’t load the projects.')
 
-  const students = roster.data.map(toStudent)
+  const students = (
+    viewer.isAdmin ? await withPhones(session.id, roster.data) : roster.data
+  ).map(toStudent)
   const classMaterial = material?.data ? toMaterial(material.data) : null
   const teacherName = tutor?.data?.full_name?.trim() || viewer.name || 'Teacher'
 
@@ -450,14 +489,17 @@ export async function loadClassroom(roomCode: string): Promise<ClassroomData> {
  * The class's students, re-read while the room is open, so a student the
  * tutor invites mid-class can be given badges and projects straight away.
  */
-export async function loadRoster(sessionId: string): Promise<Student[]> {
+export async function loadRoster(
+  sessionId: string,
+  { isAdmin = false }: { isAdmin?: boolean } = {},
+): Promise<Student[]> {
   const { data, error } = await plannedDb
     .from('classroom_session_students')
-    .select('*')
+    .select(ROSTER_COLUMNS)
     .eq('session_id', sessionId)
     .order('position')
   if (error) fail(error, 'Couldn’t load the students.')
-  return data.map(toStudent)
+  return (isAdmin ? await withPhones(sessionId, data) : data).map(toStudent)
 }
 
 // ---------------------------------------------------------------------------

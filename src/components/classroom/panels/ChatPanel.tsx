@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MessageCircle, SendHorizontal } from 'lucide-react'
 import { formatClock } from '../../../lib/classroom/time'
 import type { ChatMessage } from '../../../types/classroom'
+import { LinkifiedText } from './LinkifiedText'
 import { SidePanel } from './SidePanel'
 
 const LIMIT = 2000
@@ -164,7 +165,14 @@ export function ChatPanel({
                     mine ? 'bg-brand text-white' : 'bg-surface-2 text-ink'
                   }`}
                 >
-                  {message.text}
+                  <LinkifiedText
+                    text={message.text}
+                    linkClassName={`font-medium underline underline-offset-2 break-all ${
+                      mine
+                        ? 'text-white decoration-white/70 hover:decoration-white'
+                        : 'text-brand decoration-brand/50 hover:decoration-brand'
+                    }`}
+                  />
                 </p>
               </li>
             )

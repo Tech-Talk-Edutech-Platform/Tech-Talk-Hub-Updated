@@ -169,6 +169,37 @@ export function useSalesStaff() {
   })
 }
 
+/**
+ * Tutors for the follow-ups list: every tutor (for the filter), plus the
+ * assigned tutor of each enrolled student, for follow-ups saved without one.
+ */
+export function useFollowUpTutors(studentIds: string[]) {
+  const ids = [...new Set(studentIds)].toSorted()
+  return useQuery({
+    queryKey: ['follow-ups', 'tutors', ids.join(',')] as const,
+    queryFn: async () => {
+      const tutors = await supabase
+        .from('users')
+        .select('id, full_name')
+        .eq('role', 'tutor')
+        .order('full_name')
+      if (tutors.error) rethrow(tutors.error)
+      const assigned = new Map<string, string>()
+      if (ids.length > 0) {
+        const students = await supabase
+          .from('users')
+          .select('id, assigned_tutor_id')
+          .in('id', ids)
+        for (const row of students.data ?? []) {
+          if (row.assigned_tutor_id) assigned.set(row.id, row.assigned_tutor_id)
+        }
+      }
+      return { tutors: tutors.data ?? [], assigned }
+    },
+    staleTime: 5 * 60_000,
+  })
+}
+
 export function useMyPhone(userId: string) {
   return useQuery({
     queryKey: followUpKeys.me,

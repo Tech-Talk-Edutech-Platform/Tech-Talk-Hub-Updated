@@ -16,6 +16,7 @@ import { notifyDashboardTutor } from './notifyDashboardTutor'
 import { NotificationBell } from '../features/notifications/NotificationBell'
 import { useNotificationCenter } from '../features/notifications/useNotificationCenter'
 import { useEngineHeartbeat } from '../features/followUps/useEngineHeartbeat'
+import { alertTypesFor, useOpenAlertCount } from '../features/classAlerts/api'
 
 const AdminPricingPage = lazy(() => import('./views/admin/AdminPricingPage'))
 const GlobalScheduleView = lazy(() => import('./views/GlobalScheduleView'))
@@ -62,6 +63,12 @@ const AdminTestimonialsPage = lazy(
   () => import('./views/admin/AdminTestimonialsPage'),
 )
 const AdminTrainingView = lazy(() => import('./views/admin/AdminTrainingView'))
+// Alerts tutors send from the classroom (AC, support, Need help).
+const ClassAlertsView = lazy(() =>
+  import('../features/classAlerts/ClassAlertsView').then((module) => ({
+    default: module.ClassAlertsView,
+  })),
+)
 
 const AdminSalesView = lazy(() =>
   import('../features/sales/SalesDashboardViews').then((module) => ({
@@ -92,6 +99,10 @@ export default function DashboardLayout({
   const notificationCenter = useNotificationCenter(user.id)
   // Admin and sales dashboards nudge the reminder engine while open.
   useEngineHeartbeat(isAdminRole(role) || role === 'marketer')
+  // Sales, tech admins and admins each get the classroom alerts routed to
+  // them; the sidebar shows how many are still open.
+  const getsAlerts = alertTypesFor(role).length > 0
+  const openAlerts = useOpenAlertCount(getsAlerts)
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const activeView = dashboardView(role, params.get('view'))
@@ -111,6 +122,10 @@ export default function DashboardLayout({
   }
 
   function renderMainContent() {
+    if (activeView === 'class-alerts' && getsAlerts) {
+      return <ClassAlertsView role={role} />
+    }
+
     // Role-specific settings
     if (activeView === 'settings') {
       if (isAdmin) {
@@ -362,6 +377,7 @@ export default function DashboardLayout({
       role={role}
       activeView={activeView}
       pending={false}
+      badges={{ 'class-alerts': openAlerts }}
       notifications={{
         sidebar: (
           <NotificationBell
@@ -384,9 +400,9 @@ export default function DashboardLayout({
         activeView !== 'schedule' &&
         role !== 'marketer' && <Toaster position="top-right" />}
       {role === 'marketer' &&
-        (activeView === 'settings' || activeView === 'follow-ups') && (
-          <Toaster position="top-right" />
-        )}
+        (activeView === 'settings' ||
+          activeView === 'follow-ups' ||
+          activeView === 'class-alerts') && <Toaster position="top-right" />}
       <DashboardViewBoundary key={activeView}>
         <Suspense
           fallback={

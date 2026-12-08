@@ -124,6 +124,22 @@ function isRoomMessage(value: unknown): value is RoomMessage {
   }
 }
 
+const seenKey = (roomId: string) => `tth-room-seen:${roomId}`
+
+/** Names of people who joined this room earlier in this tab's session. */
+function readSeen(roomId: string): string[] {
+  try {
+    const saved: unknown = JSON.parse(
+      sessionStorage.getItem(seenKey(roomId)) ?? '[]',
+    )
+    return Array.isArray(saved)
+      ? saved.filter((name): name is string => typeof name === 'string')
+      : []
+  } catch {
+    return []
+  }
+}
+
 function showReaction(
   setReactions: Dispatch<SetStateAction<Reaction[]>>,
   reaction: Reaction,
@@ -148,6 +164,10 @@ export function useRoom({
   const [peers, setPeers] = useState<Record<string, Participant>>({})
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [reactions, setReactions] = useState<Reaction[]>([])
+  // Everyone who joined as a participant (not a host, not a parent watching)
+  // since this tab opened the room, kept across a reload. End class uses it
+  // to tick who attended and to refuse "completed" when nobody came.
+  const [joined, setJoined] = useState(() => readSeen(roomId))
   const channel = useRef<BroadcastChannel | null>(null)
   const selfRef = useRef(self)
   const endRef = useRef(onRemoteEnd)
@@ -188,6 +208,22 @@ export function useRoom({
     (value: unknown, sender?: { isHost: boolean }) => {
       if (!isRoomMessage(value) || value.from.id === selfRef.current.id) return
       const { from } = value
+      const name = from.name.trim()
+      if (!from.host && !from.watching && name) {
+        setJoined((current) => {
+          if (
+            current.some((known) => known.toLowerCase() === name.toLowerCase())
+          )
+            return current
+          const next = [...current, name]
+          try {
+            sessionStorage.setItem(seenKey(roomId), JSON.stringify(next))
+          } catch {
+            // Private mode: still counted for this page.
+          }
+          return next
+        })
+      }
       const upsert = () =>
         setPeers((current) => ({
           ...current,
@@ -236,7 +272,7 @@ export function useRoom({
         }
       }
     },
-    [post],
+    [post, roomId],
   )
 
   useEffect(() => {
@@ -285,7 +321,8 @@ export function useRoom({
   }, [enabled, connected, post])
 
   // Tell the room when my camera/mic/hand/name changes.
-  const { id, name, initial, cam, mic, screen, hand, isSelf } = self
+  const { id, name, initial, cam, mic, screen, hand, isSelf, host, watching } =
+    self
   useEffect(() => {
     const from: Participant = {
       id,
@@ -297,9 +334,25 @@ export function useRoom({
       hand,
       isSelf,
       speaking: self.speaking,
+      // So others can tell the tutor and parents apart from students.
+      host,
+      watching,
     }
     void post({ type: 'state', from })
-  }, [id, name, initial, cam, mic, screen, hand, isSelf, self.speaking, post])
+  }, [
+    id,
+    name,
+    initial,
+    cam,
+    mic,
+    screen,
+    hand,
+    isSelf,
+    self.speaking,
+    host,
+    watching,
+    post,
+  ])
 
   const sendChat = (text: string) => {
     const me = selfRef.current
@@ -354,6 +407,7 @@ export function useRoom({
 
   return {
     participants: [self, ...others],
+    joined,
     messages,
     reactions,
     receiveMessage,

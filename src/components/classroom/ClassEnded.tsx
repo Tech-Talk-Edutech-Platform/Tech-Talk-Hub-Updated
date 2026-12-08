@@ -1,3 +1,4 @@
+import { LayoutDashboard } from 'lucide-react'
 import { formatElapsed } from '../../lib/classroom/time'
 import type { ClassEndInfo } from '../../types/classroom'
 import { BrandMark } from './brand/BrandMark'
@@ -8,6 +9,8 @@ type ClassEndedProps = {
   /** Show the rejoin / start-again button. */
   canRejoin?: boolean
   onRejoin: () => void
+  /** The signed-in person's dashboard; guests and parents have none. */
+  dashboardHref?: string | null
 }
 
 function endDetail(info: ClassEndInfo) {
@@ -24,6 +27,7 @@ export function ClassEnded({
   info,
   canRejoin = true,
   onRejoin,
+  dashboardHref = null,
 }: ClassEndedProps) {
   const left = info.reason === 'left'
 
@@ -46,15 +50,31 @@ export function ClassEnded({
             </span>
           </p>
         )}
-        {canRejoin && (
-          <button
-            type="button"
-            onClick={onRejoin}
-            className="press mt-7 h-10 w-full rounded-[8px] bg-brand text-[15px] font-medium text-white hover:bg-brand-strong"
-          >
-            {left ? 'Rejoin the room' : 'Start a new class'}
-          </button>
-        )}
+        <div className="mt-7 space-y-2.5">
+          {dashboardHref && (
+            // A full page load: the dashboard is a different app shell.
+            <a
+              href={dashboardHref}
+              className="press flex h-10 w-full items-center justify-center gap-2 rounded-[8px] bg-brand text-[15px] font-medium text-white hover:bg-brand-strong"
+            >
+              <LayoutDashboard size={17} strokeWidth={2} aria-hidden="true" />
+              Back to dashboard
+            </a>
+          )}
+          {canRejoin && (
+            <button
+              type="button"
+              onClick={onRejoin}
+              className={`press h-10 w-full rounded-[8px] text-[15px] font-medium ${
+                dashboardHref
+                  ? 'border border-line-strong bg-white text-ink hover:bg-surface-2'
+                  : 'bg-brand text-white hover:bg-brand-strong'
+              }`}
+            >
+              {left ? 'Rejoin the room' : 'Start a new class'}
+            </button>
+          )}
+        </div>
       </div>
       <Toaster className="bottom-10" />
     </main>

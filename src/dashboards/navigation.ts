@@ -17,6 +17,7 @@ import {
   Presentation,
   Settings,
   ShoppingBag,
+  Siren,
   TrendingUp,
   Users,
   Users2,
@@ -24,6 +25,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { SALES_NAV } from '../features/sales/navigation'
+import { alertTypesFor } from '../features/classAlerts/api'
 import { isAdminRole, type AppRole } from '../types/roles'
 
 type NavigationGroup = {
@@ -31,9 +33,21 @@ type NavigationGroup = {
   items: readonly { id: string; label: string; icon: LucideIcon }[]
 }
 
-const overview = {
-  label: 'Overview',
-  items: [{ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }],
+/**
+ * The Dashboard, plus the Class alerts inbox for everyone alerts are routed
+ * to (AC alerts: sales and admins; support: tech admins and admins; Need
+ * help: admins). See src/features/classAlerts.
+ */
+function overviewFor(role: AppRole): NavigationGroup {
+  return {
+    label: 'Overview',
+    items: [
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      ...(alertTypesFor(role).length > 0
+        ? [{ id: 'class-alerts', label: 'Class alerts', icon: Siren }]
+        : []),
+    ],
+  }
 }
 const settings = {
   label: 'System',
@@ -132,7 +146,7 @@ export function dashboardNavigation(role: AppRole) {
               ],
             },
           ]
-  return [overview, ...groups, settings]
+  return [overviewFor(role), ...groups, settings]
 }
 
 /**

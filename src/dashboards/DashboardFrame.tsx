@@ -11,12 +11,15 @@ function RoleNavigation({
   pending,
   compact = false,
   onNavigate,
+  badges,
 }: {
   role: AppRole
   activeView: string
   pending: boolean
   compact?: boolean
   onNavigate?: () => void
+  /** Counts that need attention, by view id (e.g. open class alerts). */
+  badges?: Partial<Record<string, number>>
 }) {
   return (
     <nav
@@ -33,19 +36,41 @@ function RoleNavigation({
           )}
           {group.items.map(({ id, label: name, icon: Icon }) => {
             const active = activeView === id
+            const badge = badges?.[id] ?? 0
+            const badgeText = badge > 99 ? '99+' : String(badge)
             const className = `flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-purple-500 ${compact ? 'justify-center' : ''} ${active ? 'bg-purple-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-white/10'}`
             const content = (
               <>
-                <Icon size={18} aria-hidden="true" className="shrink-0" />
+                {compact && badge > 0 ? (
+                  <span className="relative shrink-0">
+                    <Icon size={18} aria-hidden="true" />
+                    <span className="absolute -top-1 -right-1 size-2.5 rounded-full bg-pink-600 ring-2 ring-white dark:ring-slate-900" />
+                  </span>
+                ) : (
+                  <Icon size={18} aria-hidden="true" className="shrink-0" />
+                )}
                 {!compact && name}
+                {!compact && badge > 0 && (
+                  <span
+                    className={`ml-auto rounded-full px-2 py-0.5 text-[11px] leading-4 font-black tabular-nums ${
+                      active
+                        ? 'bg-white text-purple-700'
+                        : 'bg-pink-600 text-white'
+                    }`}
+                  >
+                    {badgeText}
+                    <span className="sr-only"> open</span>
+                  </span>
+                )}
               </>
             )
+            const label = badge > 0 ? `${name} (${badgeText} open)` : name
             return pending ? (
               <span
                 key={id}
                 aria-current={active ? 'page' : undefined}
                 className={className}
-                title={compact ? name : undefined}
+                title={compact ? label : undefined}
               >
                 {content}
               </span>
@@ -54,8 +79,8 @@ function RoleNavigation({
                 key={id}
                 to={dashboardViewUrl(role, id)}
                 aria-current={active ? 'page' : undefined}
-                aria-label={compact ? name : undefined}
-                title={compact ? name : undefined}
+                aria-label={compact ? label : undefined}
+                title={compact ? label : undefined}
                 onClick={onNavigate}
                 className={className}
               >
@@ -74,6 +99,7 @@ export function DashboardFrame({
   activeView = 'dashboard',
   pending = true,
   notifications,
+  badges,
   children,
 }: {
   role: AppRole
@@ -81,6 +107,8 @@ export function DashboardFrame({
   pending?: boolean
   /** The notification bell, in the sidebar (desktop) and the top bar (mobile). */
   notifications?: { sidebar: ReactNode; header: ReactNode }
+  /** Sidebar counts by view id, e.g. open class alerts. */
+  badges?: Partial<Record<string, number>>
   children: ReactNode
 }) {
   const [collapsed, setCollapsed] = useState(false)
@@ -115,6 +143,7 @@ export function DashboardFrame({
           <div className="mb-5">{notifications.sidebar}</div>
         )}
         <RoleNavigation
+          badges={badges}
           role={role}
           activeView={activeView}
           pending={pending}
@@ -146,6 +175,7 @@ export function DashboardFrame({
             onClose={closeMenu}
           >
             <RoleNavigation
+              badges={badges}
               role={role}
               activeView={activeView}
               pending={pending}

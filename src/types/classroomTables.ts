@@ -237,6 +237,14 @@ export type ClassroomFunctions = {
     Returns: undefined
   }
   /**
+   * Phone numbers of one class's roster, for admins only; no rows for anyone
+   * else (migration 20261208120000).
+   */
+  classroom_roster_phones: {
+    Args: { p_session_id: string }
+    Returns: { id: string; phone: string | null }[]
+  }
+  /**
    * The signed-in user's alert inbox: AC alerts for sales, support alerts
    * for tech admins, everything for admins (migration 20261123120000).
    */

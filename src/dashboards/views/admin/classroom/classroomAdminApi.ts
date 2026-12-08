@@ -1,5 +1,8 @@
 import type { PostgrestError } from '@supabase/supabase-js'
-import { isMissingSchema } from '../../../../lib/classroom/repository'
+import {
+  isMissingSchema,
+  ROSTER_COLUMNS,
+} from '../../../../lib/classroom/repository'
 import type { ClassSchedule } from '../../../../lib/classroom/schedule'
 import { pastWindowStart } from '../../../../lib/classroom/pastClasses'
 import { plannedDb } from '../../../../lib/plannedDb'
@@ -236,15 +239,31 @@ export function newRoomCode() {
 // Roster
 // ---------------------------------------------------------------------------
 
-export async function listRoster(sessionId: string) {
+/** The admin roster, phone numbers included (admins only: migration 20261208120000). */
+export async function listRoster(sessionId: string): Promise<RosterRow[]> {
   const { data, error } = await plannedDb
     .from('classroom_session_students')
-    .select('*')
+    .select(ROSTER_COLUMNS)
     .eq('session_id', sessionId)
     .order('position')
     .order('created_at')
   if (error) raise(error, 'Couldn’t load the students.')
-  return data
+  const phones = await plannedDb.rpc('classroom_roster_phones', {
+    p_session_id: sessionId,
+  })
+  let rows: { id: string; phone: string | null }[] = phones.data ?? []
+  if (phones.error?.code === 'PGRST202' || phones.error?.code === '42883') {
+    // Before the migration the column is still readable directly.
+    const direct = await plannedDb
+      .from('classroom_session_students')
+      .select('id, phone')
+      .eq('session_id', sessionId)
+    rows = direct.data ?? []
+  }
+  const byId = new Map(rows.map((row) => [row.id, row.phone]))
+  return data.map((row) =>
+    Object.assign(row, { phone: byId.get(row.id) ?? null }),
+  )
 }
 
 export type RosterDraft = Pick<

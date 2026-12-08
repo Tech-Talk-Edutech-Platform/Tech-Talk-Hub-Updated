@@ -2739,6 +2739,7 @@ export type Database = {
           badges: Json | null
           classes_per_week: number | null
           classes_remaining: number | null
+          country: string | null
           created_at: string | null
           email: string
           full_name: string
@@ -2764,6 +2765,7 @@ export type Database = {
           badges?: Json | null
           classes_per_week?: number | null
           classes_remaining?: number | null
+          country?: string | null
           created_at?: string | null
           email: string
           full_name: string
@@ -2789,6 +2791,7 @@ export type Database = {
           badges?: Json | null
           classes_per_week?: number | null
           classes_remaining?: number | null
+          country?: string | null
           created_at?: string | null
           email?: string
           full_name?: string

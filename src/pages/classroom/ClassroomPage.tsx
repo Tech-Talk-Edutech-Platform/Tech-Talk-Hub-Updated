@@ -39,6 +39,7 @@ import { CLASSROOM_BRAND } from '../../data/classroomBrand'
 import { useClassroomData } from '../../hooks/classroom/useClassroomData'
 import { useClassTimer } from '../../hooks/classroom/useClassTimer'
 import { useIsSpeaking } from '../../hooks/classroom/useIsSpeaking'
+import { useJoinChime } from '../../hooks/classroom/useJoinChime'
 import {
   endRoomForEveryone,
   useLiveKitRoom,
@@ -304,6 +305,20 @@ function RoomMessage({ title, action, children }: RoomMessageProps) {
   )
 }
 
+/** Where "Back to dashboard" goes: the page listing this person's classes. */
+const DASHBOARD_CLASSES_VIEW: Record<string, string> = {
+  student: 'classroom',
+  tutor: 'classrooms',
+  owner: 'classroom',
+  operations_admin: 'classroom',
+  tech_admin: 'classroom',
+}
+const dashboardHref = (role: string | null) => {
+  if (!role || !/^[a-z_]+$/.test(role) || role === 'non_user') return null
+  const view = DASHBOARD_CLASSES_VIEW[role]
+  return view ? `/${role}?view=${view}` : `/${role}`
+}
+
 /** The live classroom: class bar, video room, side panels and modals. */
 function LiveClassroom({ data }: { data: ClassroomData }) {
   const { classroom, viewer, badges, activities, material } = data
@@ -326,7 +341,10 @@ function LiveClassroom({ data }: { data: ClassroomData }) {
   // refresh keeps the last list.
   const roster = useQuery({
     queryKey: ['classroom-roster', sessionId],
-    queryFn: () => (sessionId ? loadRoster(sessionId) : data.students),
+    queryFn: () =>
+      sessionId
+        ? loadRoster(sessionId, { isAdmin: viewer.isAdmin })
+        : data.students,
     enabled: persist,
     initialData: data.students,
     staleTime: 0,
@@ -545,6 +563,12 @@ function LiveClassroom({ data }: { data: ClassroomData }) {
       : room.participants.map((person) =>
           person.id === selfId ? { ...person, speaking } : person,
         )
+
+  // A soft chime when someone joins, so the tutor notices (parents watching
+  // hear nothing).
+  useJoinChime(participants, joinStarted && !ended && !watchOnly)
+  // Everyone who joined during the class, for End class.
+  const seenInRoom = room.joined
 
   useEffect(() => {
     const onChange = () => setFullscreen(!!document.fullscreenElement)
@@ -767,6 +791,7 @@ function LiveClassroom({ data }: { data: ClassroomData }) {
           if (ended.reason === 'ended') timer.restart()
           setEnded(null)
         }}
+        dashboardHref={dashboardHref(viewer.role)}
       />
     )
   }
@@ -851,6 +876,15 @@ function LiveClassroom({ data }: { data: ClassroomData }) {
             onOpenSubmit={() => openModal('submit')}
             onOpenAiTools={() => openModal('ai')}
             onOpenBadges={() => setToolbarMenu('badge')}
+            classInfo={{
+              title: classroom.title,
+              tutor: classroom.teacher.name,
+              scheduledAt: classroom.schedule.scheduledAt,
+              durationMinutes:
+                classroom.schedule.durationMinutes ??
+                classroom.recommendedMinutes,
+              roomCode: classroomId,
+            }}
           />
         )}
         {panel === 'chat' && (
@@ -939,9 +973,8 @@ function LiveClassroom({ data }: { data: ClassroomData }) {
             recording={recording.active}
             students={students}
             recommendedMinutes={classroom.recommendedMinutes}
-            present={participants
-              .filter((person) => !person.isSelf)
-              .map((person) => person.name)}
+            present={seenInRoom}
+            nobodyJoined={seenInRoom.length === 0}
             platformId={platformId}
             onConfirm={endClass}
           />

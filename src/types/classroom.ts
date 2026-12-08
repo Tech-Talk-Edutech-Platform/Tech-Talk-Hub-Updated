@@ -268,6 +268,8 @@ export type ClassroomSource =
 export type ClassroomViewer = {
   userId: string | null
   name: string | null
+  /** The signed-in person's role (users.role), for "Back to dashboard". */
+  role: string | null
   isStaff: boolean
   isAdmin: boolean
   /**

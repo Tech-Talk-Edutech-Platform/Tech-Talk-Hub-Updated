@@ -15,6 +15,7 @@ import { AccordionSection } from './details/AccordionSection'
 import { ActivitiesList } from './details/ActivitiesList'
 import { MaterialContent } from './details/MaterialContent'
 import { SectionEmpty } from './details/SectionEmpty'
+import type { ClassCopyInfo } from '../../../lib/classroom/classCopy'
 import { StudentInfo } from './details/StudentInfo'
 import { SidePanel } from './SidePanel'
 import { SpecialRequirementTag } from './SpecialRequirementTag'
@@ -38,6 +39,8 @@ type ClassDetailsPanelProps = {
   onOpenSubmit: () => void
   onOpenAiTools: () => void
   onOpenBadges: () => void
+  /** The class, so "copy" can include its time and tutor. */
+  classInfo?: ClassCopyInfo
 }
 
 const SOURCE_NOTES: Partial<Record<ClassroomSource, string>> = {
@@ -63,6 +66,7 @@ export function ClassDetailsPanel({
   onOpenSubmit,
   onOpenAiTools,
   onOpenBadges,
+  classInfo,
 }: ClassDetailsPanelProps) {
   const [open, setOpen] = useState<DetailsSection | null>(null)
   const toggle = (name: DetailsSection) =>
@@ -186,6 +190,7 @@ export function ClassDetailsPanel({
               now={now}
               onOpenAiTools={onOpenAiTools}
               onGiveBadge={onOpenBadges}
+              classInfo={classInfo}
             />
           ) : (
             <SectionEmpty>

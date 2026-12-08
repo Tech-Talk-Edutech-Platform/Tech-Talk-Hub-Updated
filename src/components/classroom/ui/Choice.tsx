@@ -43,7 +43,8 @@ function Choice({
       <span className={`relative grid shrink-0 place-items-center ${s.box}`}>
         <input
           type={type}
-          className={`peer absolute inset-0 m-0 cursor-pointer appearance-none border-[1.5px] border-line-strong bg-white transition-[background-color,border-color] duration-150 ease-out group-hover:not-checked:border-muted checked:border-brand checked:bg-brand ${
+          // Deep grey edge so an empty box is easy to see on white.
+          className={`peer absolute inset-0 m-0 cursor-pointer appearance-none border-2 border-ink-soft bg-white transition-[background-color,border-color] duration-150 ease-out group-hover:not-checked:border-ink checked:border-brand checked:bg-brand disabled:cursor-not-allowed disabled:border-faint disabled:bg-surface-2 ${
             type === 'radio' ? 'rounded-full' : 'rounded-[8px]'
           }`}
           {...input}

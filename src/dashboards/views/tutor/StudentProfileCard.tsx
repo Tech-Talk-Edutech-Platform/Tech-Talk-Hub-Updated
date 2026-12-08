@@ -18,6 +18,8 @@ export type StudentProfile = {
   email: string | null
   avatarUrl: string | null
   timeZone: string | null
+  /** users.country, e.g. "Kenya" (migration 20261208130000). */
+  country: string | null
   parentId: string | null
   joinedAt: string | null
   plan: string | null
@@ -204,19 +206,13 @@ export function StudentProfileCard({
             </a>
           )}
         </Fact>
-        <Fact icon={<Clock size={16} />} label="Time zone">
-          {student.timeZone ? (
-            <>
-              {student.timeZone.replace(/_/g, ' ')}
-              {localTime && (
-                <span className="block text-xs font-medium text-gray-500">
-                  {localTime} their time
-                </span>
-              )}
-            </>
-          ) : (
-            'Not set'
-          )}
+        <Fact icon={<Clock size={16} />} label="Country & time zone">
+          {student.country || 'Country not set'}
+          <span className="block text-xs font-medium text-gray-500">
+            {student.timeZone
+              ? `${student.timeZone.replace(/_/g, ' ')}${localTime ? ` · ${localTime} their time` : ''}`
+              : 'Time zone not set'}
+          </span>
         </Fact>
         <Fact icon={<CalendarDays size={16} />} label="Classes">
           {student.classesPerWeek

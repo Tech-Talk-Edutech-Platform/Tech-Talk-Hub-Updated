@@ -304,6 +304,22 @@
     animation: badge-celebrate 3200ms var(--ease-out) forwards;
   }
 
+  /* Confetti for a badge: pieces fall the stage's height, drifting and spinning */
+  .confetti {
+    container-type: size;
+  }
+  .confetti-piece {
+    position: absolute;
+    top: -16px;
+    left: var(--x);
+    width: var(--w);
+    height: var(--h);
+    background: var(--c);
+    opacity: 0;
+    animation: confetti-fall var(--d) cubic-bezier(0.25, 0.6, 0.45, 1)
+      var(--delay) forwards;
+  }
+
   .skeleton {
     background: var(--color-surface-2);
     border-radius: 8px;
@@ -321,6 +337,21 @@
   from {
     opacity: 0;
     transform: translateX(8px);
+  }
+}
+
+@keyframes confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift), calc(100cqh + 24px), 0)
+      rotate(var(--spin));
   }
 }
 
@@ -422,6 +453,9 @@
   }
   .badge-celebrate {
     animation-name: fade-out-late;
+  }
+  .confetti {
+    display: none;
   }
   .reaction-float {
     animation-name: fade-out-late !important;

@@ -18,6 +18,7 @@ import {
   shownStatus,
   typeLabel,
   useFollowUps,
+  useFollowUpTutors,
   useSalesStaff,
   type FollowUp,
   type ShownStatus,
@@ -126,6 +127,7 @@ function FollowUpsList({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('open')
   const [type, setType] = useState('all')
   const [rep, setRep] = useState(isAdmin ? 'all' : userId)
+  const [tutor, setTutor] = useState('all')
   const [importantOnly, setImportantOnly] = useState(false)
   const [search, setSearch] = useState('')
   const [creating, setCreating] = useState(false)
@@ -146,15 +148,37 @@ function FollowUpsList({
       : 'Unassigned'
 
   const all = list.data ?? []
+  const tutorDirectory = useFollowUpTutors(
+    all.flatMap((item) =>
+      !item.tutor_id && item.student_user_id ? [item.student_user_id] : [],
+    ),
+  )
+  /** The follow-up's tutor, or the student's assigned tutor. */
+  const tutorOf = (item: FollowUp) =>
+    item.tutor_id ??
+    (item.student_user_id
+      ? (tutorDirectory.data?.assigned.get(item.student_user_id) ?? null)
+      : null)
+  const tutorName = (id: string | null) =>
+    id
+      ? (tutorDirectory.data?.tutors.find((t) => t.id === id)?.full_name ??
+        null)
+      : null
   const inWindow = (item: FollowUp) => {
     const at = Date.parse(item.due_at)
     return at >= from.getTime() && at < to.getTime()
   }
-  const mine = all.filter(
-    (item) =>
-      rep === 'all' ||
-      (rep === 'none' ? !item.marketer_id : item.marketer_id === rep),
-  )
+  const mine = all
+    .filter(
+      (item) =>
+        rep === 'all' ||
+        (rep === 'none' ? !item.marketer_id : item.marketer_id === rep),
+    )
+    .filter(
+      (item) =>
+        tutor === 'all' ||
+        (tutor === 'none' ? !tutorOf(item) : tutorOf(item) === tutor),
+    )
 
   const endOfToday = today + DAY
   const counts = {
@@ -200,6 +224,7 @@ function FollowUpsList({
           item.parent_phone,
           item.student_name,
           item.parent_email,
+          tutorName(tutorOf(item)),
         ].some((value) => value?.toLowerCase().includes(needle)),
     )
     .toSorted((a, b) => {
@@ -327,6 +352,20 @@ function FollowUpsList({
                 ))}
             </select>
           )}
+          <select
+            aria-label="Tutor"
+            value={tutor}
+            onChange={(event) => setTutor(event.target.value)}
+            className={selectClass}
+          >
+            <option value="all">All tutors</option>
+            <option value="none">No tutor</option>
+            {(tutorDirectory.data?.tutors ?? []).map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.full_name}
+              </option>
+            ))}
+          </select>
           <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
             <input
               type="checkbox"
@@ -428,6 +467,8 @@ function FollowUpsList({
                     {[
                       item.parent_name,
                       item.student_name && `child: ${item.student_name}`,
+                      tutorName(tutorOf(item)) &&
+                        `tutor: ${tutorName(tutorOf(item))}`,
                       isAdmin && staffName(item.marketer_id),
                     ]
                       .filter(Boolean)
