@@ -7,12 +7,10 @@
 /**
  * The address search engines should list. Canonicals, og:url, structured data,
  * robots.txt and the sitemap all name it, so it must be the host that serves
- * the pages directly, with no redirect in front: www, because the apex
- * techtalk-hub.com 308-redirects there. Pointing it anywhere else (such as the
- * vercel.app address) tells Google every www page is a duplicate, and Search
- * Console reports them as "Alternate page with proper canonical tag".
+ * the pages directly, with no redirect in front. Change it here if the site
+ * moves to a custom domain.
  */
-export const SITE_URL = 'https://www.techtalk-hub.com'
+export const SITE_URL = 'https://techtalk-hub.com'
 export const SITE_NAME = 'Tech Talk Hub'
 
 export type MetaImage = {
