@@ -43,6 +43,8 @@ type StudentProfileCardProps = {
   /** Progress in the course picked below; null when none is assigned. */
   progress: CourseProgress | null
   onOpenHomework: () => void
+  /** Opens the student's full record (Student 360). */
+  onOpenRecord?: () => void
 }
 
 type HomeworkCounts = {
@@ -135,6 +137,7 @@ export function StudentProfileCard({
   student,
   progress,
   onOpenHomework,
+  onOpenRecord,
 }: StudentProfileCardProps) {
   const parent = useQuery({
     queryKey: ['tutor', 'student-parent', student.parentId],
@@ -188,6 +191,15 @@ export function StudentProfileCard({
             </p>
           )}
         </div>
+        {onOpenRecord && (
+          <button
+            type="button"
+            onClick={onOpenRecord}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5"
+          >
+            Full record
+          </button>
+        )}
       </div>
 
       <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

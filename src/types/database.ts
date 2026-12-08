@@ -1,3 +1,11 @@
+import type {
+  ConsentRequest,
+  PublicPortfolio,
+  PublicProfile,
+  ShowcaseExtras,
+} from '../features/showcase/types'
+import type { Student360 } from '../features/student360/types'
+
 export type Json =
   | string
   | number
@@ -1541,6 +1549,72 @@ export type Database = {
         }
         Relationships: []
       }
+      portfolio_projects: {
+        Row: {
+          completed_on: string | null
+          created_at: string
+          description: string
+          id: string
+          image_path: string | null
+          is_public: boolean
+          link: string | null
+          position: number
+          published: Json | null
+          published_at: string | null
+          review_status: 'draft' | 'pending' | 'approved' | 'hidden'
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          skills: string[]
+          student_id: string
+          submission_id: string | null
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          completed_on?: string | null
+          created_at?: string
+          description?: string
+          id?: string
+          image_path?: string | null
+          is_public?: boolean
+          link?: string | null
+          position?: number
+          published?: Json | null
+          published_at?: string | null
+          review_status?: 'draft' | 'pending' | 'approved' | 'hidden'
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          skills?: string[]
+          student_id: string
+          submission_id?: string | null
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          completed_on?: string | null
+          created_at?: string
+          description?: string
+          id?: string
+          image_path?: string | null
+          is_public?: boolean
+          link?: string | null
+          position?: number
+          published?: Json | null
+          published_at?: string | null
+          review_status?: 'draft' | 'pending' | 'approved' | 'hidden'
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          skills?: string[]
+          student_id?: string
+          submission_id?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       pricing_plans: {
         Row: {
           classes_per_week: number
@@ -2215,6 +2289,42 @@ export type Database = {
           },
         ]
       }
+      student_history: {
+        Row: {
+          actor_id: string | null
+          created_at: string
+          id: number
+          kind: 'tutor' | 'course' | 'account' | 'programme' | 'package'
+          new_ref: string | null
+          new_value: string | null
+          old_ref: string | null
+          old_value: string | null
+          student_id: string
+        }
+        Insert: {
+          actor_id?: string | null
+          created_at?: string
+          id?: number
+          kind: 'tutor' | 'course' | 'account' | 'programme' | 'package'
+          new_ref?: string | null
+          new_value?: string | null
+          old_ref?: string | null
+          old_value?: string | null
+          student_id: string
+        }
+        Update: {
+          actor_id?: string | null
+          created_at?: string
+          id?: number
+          kind?: 'tutor' | 'course' | 'account' | 'programme' | 'package'
+          new_ref?: string | null
+          new_value?: string | null
+          old_ref?: string | null
+          old_value?: string | null
+          student_id?: string
+        }
+        Relationships: []
+      }
       student_lesson_progress: {
         Row: {
           completed_at: string | null
@@ -2246,6 +2356,123 @@ export type Database = {
             referencedColumns: ['id']
           },
         ]
+      }
+      student_profiles: {
+        Row: {
+          bio: string
+          consent_at: string | null
+          consent_method: 'link' | 'staff' | null
+          consent_name: string | null
+          consent_note: string | null
+          consent_relationship: string | null
+          created_at: string
+          display_name: string
+          handle: string
+          interests: string[]
+          published: Json | null
+          published_at: string | null
+          review_status: 'draft' | 'pending' | 'approved' | 'hidden'
+          review_note: string | null
+          reviewed_at: string | null
+          show_avatar: boolean
+          skills: string[]
+          student_id: string
+          updated_at: string
+          wants_public: boolean
+        }
+        Insert: {
+          bio?: string
+          consent_at?: string | null
+          consent_method?: 'link' | 'staff' | null
+          consent_name?: string | null
+          consent_note?: string | null
+          consent_relationship?: string | null
+          created_at?: string
+          display_name: string
+          handle: string
+          interests?: string[]
+          published?: Json | null
+          published_at?: string | null
+          review_status?: 'draft' | 'pending' | 'approved' | 'hidden'
+          review_note?: string | null
+          reviewed_at?: string | null
+          show_avatar?: boolean
+          skills?: string[]
+          student_id: string
+          updated_at?: string
+          wants_public?: boolean
+        }
+        Update: {
+          bio?: string
+          consent_at?: string | null
+          consent_method?: 'link' | 'staff' | null
+          consent_name?: string | null
+          consent_note?: string | null
+          consent_relationship?: string | null
+          created_at?: string
+          display_name?: string
+          handle?: string
+          interests?: string[]
+          published?: Json | null
+          published_at?: string | null
+          review_status?: 'draft' | 'pending' | 'approved' | 'hidden'
+          review_note?: string | null
+          reviewed_at?: string | null
+          show_avatar?: boolean
+          skills?: string[]
+          student_id?: string
+          updated_at?: string
+          wants_public?: boolean
+        }
+        Relationships: []
+      }
+      student_progress_reports: {
+        Row: {
+          can_do: string[]
+          created_at: string
+          id: string
+          improvements: string | null
+          is_baseline: boolean
+          level: 'beginner' | 'developing' | 'confident' | 'advanced' | null
+          shared_with_family: boolean
+          skills: string[]
+          strengths: string | null
+          student_id: string
+          summary: string
+          tutor_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          can_do?: string[]
+          created_at?: string
+          id?: string
+          improvements?: string | null
+          is_baseline?: boolean
+          level?: 'beginner' | 'developing' | 'confident' | 'advanced' | null
+          shared_with_family?: boolean
+          skills?: string[]
+          strengths?: string | null
+          student_id: string
+          summary: string
+          tutor_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          can_do?: string[]
+          created_at?: string
+          id?: string
+          improvements?: string | null
+          is_baseline?: boolean
+          level?: 'beginner' | 'developing' | 'confident' | 'advanced' | null
+          shared_with_family?: boolean
+          skills?: string[]
+          strengths?: string | null
+          student_id?: string
+          summary?: string
+          tutor_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
       }
       student_quiz_attempts: {
         Row: {
@@ -3785,6 +4012,7 @@ export type Database = {
         Args: { p_id: string; p_reason: string }
         Returns: Database['public']['Tables']['invoices']['Row']
       }
+      is_parent_of: { Args: { p_student_id: string }; Returns: boolean }
       log_call: {
         Args: {
           p_to_phone: string
@@ -3807,13 +4035,75 @@ export type Database = {
         }
         Returns: Database['public']['Tables']['message_templates']['Row']
       }
+      my_calendar_feed: { Args: { p_reset?: boolean }; Returns: string }
       notification_job_action: {
         Args: { p_id: string; p_action: string }
         Returns: Database['public']['Tables']['notification_jobs']['Row']
       }
+      profile_consent_answer: {
+        Args: {
+          p_agree: boolean
+          p_name?: string
+          p_relationship?: string
+          p_token: string
+        }
+        Returns: ConsentRequest | null
+      }
+      profile_consent_request: {
+        Args: { p_token: string }
+        Returns: ConsentRequest | null
+      }
+      profile_consent_token: {
+        Args: { p_student_id: string }
+        Returns: string | null
+      }
+      public_student_portfolio: {
+        Args: { p_handle: string }
+        Returns: PublicPortfolio | null
+      }
+      public_student_profile: {
+        Args: { p_handle: string }
+        Returns: PublicProfile | null
+      }
+      record_profile_consent: {
+        Args: {
+          p_agree: boolean
+          p_name?: string
+          p_note?: string
+          p_relationship?: string
+          p_student_id: string
+        }
+        Returns: undefined
+      }
       set_contact_opt_out: {
         Args: { p_phone: string; p_opt_out: boolean; p_note?: string }
         Returns: Database['public']['Tables']['contact_preferences']['Row']
+      }
+      showcase_extras: {
+        Args: { p_student_id: string }
+        Returns: ShowcaseExtras
+      }
+      showcase_parent_contact: {
+        Args: { p_student_id: string }
+        Returns: {
+          email: string | null
+          name: string | null
+          phone: string | null
+          source: string
+        }[]
+      }
+      showcase_review: {
+        Args: {
+          p_action: 'approve' | 'hide'
+          p_id: string
+          p_kind: 'profile' | 'project'
+          p_note?: string
+        }
+        Returns: undefined
+      }
+      student_360: {
+        Args: { p_student_id: string }
+        Returns: Student360 | null
       }
       student_xp: {
         Args: { p_student_id: string }
@@ -4523,6 +4813,10 @@ export type Database = {
           unavailable_note: string
           unavailable_until: string
         }[]
+      }
+      tutor_teaches_student: {
+        Args: { p_student_id: string }
+        Returns: boolean
       }
       update_my_profile: {
         Args: { p_avatar_url?: string; p_full_name?: string; p_theme?: string }

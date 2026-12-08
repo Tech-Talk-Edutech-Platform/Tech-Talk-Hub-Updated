@@ -3,27 +3,17 @@
 -- total in the app (src/features/xp/xp.ts).
 --   class attended 20 · badge 50 · project 30 · lesson finished 10
 --   quiz passed 25 (once per quiz) · marked exam: its score as a %, up to 100
-create or replace function public.student_xp(p_student_id uuid)
+--
+-- student_xp_rows does the sums with no access check, for other database
+-- functions only (the public profile, Student 360); student_xp is the one
+-- people call.
+create or replace function public.student_xp_rows(p_student_id uuid)
 returns table (source text, items integer, xp integer)
-language plpgsql
+language sql
 stable
 security definer
 set search_path = public, pg_temp
 as $$
-begin
-  if auth.uid() is null or not (
-    p_student_id = auth.uid()
-    or public.classroom_is_admin()
-    or exists (
-      select 1 from public.users u
-      where u.id = p_student_id
-        and (u.assigned_tutor_id = auth.uid() or u.parent_id = auth.uid())
-    )
-  ) then
-    raise exception 'You can only see your own XP, or your students''.' using errcode = '42501';
-  end if;
-
-  return query
   select 'classes'::text, count(*)::integer, (count(*) * 20)::integer
   from public.classroom_session_students r
   where r.student_id = p_student_id and r.attended is true
@@ -52,6 +42,30 @@ begin
     from public.questions qs where qs.exam_id = a.exam_id
   ) m on true
   where a.student_id = p_student_id and a.score is not null;
+$$;
+
+revoke all on function public.student_xp_rows(uuid) from public, anon, authenticated;
+
+create or replace function public.student_xp(p_student_id uuid)
+returns table (source text, items integer, xp integer)
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null or not (
+    p_student_id = auth.uid()
+    or public.classroom_is_admin()
+    or exists (
+      select 1 from public.users u
+      where u.id = p_student_id
+        and (u.assigned_tutor_id = auth.uid() or u.parent_id = auth.uid())
+    )
+  ) then
+    raise exception 'You can only see your own XP, or your students''.' using errcode = '42501';
+  end if;
+  return query select * from public.student_xp_rows(p_student_id);
 end;
 $$;
 

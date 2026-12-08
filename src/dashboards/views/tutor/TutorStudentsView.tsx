@@ -49,6 +49,8 @@ type TutorStudentsViewProps = {
   userId: string
   /** Opens Course Assignment, where homework is set and reviewed. */
   onOpenHomework: () => void
+  /** Opens a student's full record (Student 360). */
+  onOpenRecord?: (studentId: string) => void
 }
 
 interface Course {
@@ -91,6 +93,7 @@ interface LessonDetails {
 export default function TutorStudentsView({
   userId,
   onOpenHomework,
+  onOpenRecord,
 }: TutorStudentsViewProps) {
   const [students, setStudents] = useState<Student[]>([])
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
@@ -596,6 +599,11 @@ export default function TutorStudentsView({
                 }}
                 progress={progress}
                 onOpenHomework={onOpenHomework}
+                onOpenRecord={
+                  onOpenRecord
+                    ? () => onOpenRecord(selectedStudent.id)
+                    : undefined
+                }
               />
               {/* Course Selection Tabs for Student */}
               {studentCourses.length > 0 && (

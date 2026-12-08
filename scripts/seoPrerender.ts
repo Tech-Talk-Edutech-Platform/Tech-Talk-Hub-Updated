@@ -78,6 +78,10 @@ const DISALLOWED_PATHS = [
   '/calendar',
   // Demo-data previews (e.g. /preview/sales): public but not for search.
   '/preview',
+  // Students' shared profiles and the parent consent page: shared by link,
+  // never listed in search (the students are children).
+  '/u/',
+  '/consent',
   ...APP_ROLES.map((role) => `/${role}`),
 ]
 

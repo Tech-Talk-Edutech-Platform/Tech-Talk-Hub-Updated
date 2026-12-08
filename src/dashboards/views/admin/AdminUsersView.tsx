@@ -120,7 +120,12 @@ async function loadTutorsAndCourses(): Promise<{
   return { tutors: tutors ?? [], courses: courses ?? [] }
 }
 
-export default function AdminUsersView() {
+export default function AdminUsersView({
+  onOpenStudent,
+}: {
+  /** Opens a student's full record (Student 360). */
+  onOpenStudent?: (studentId: string) => void
+} = {}) {
   const [users, setUsers] = useState<AdminUser[]>([])
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
@@ -401,6 +406,16 @@ export default function AdminUsersView() {
               <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-[10px] font-bold text-slate-400 dark:border-white/10">
                 <span>Joined {formatJoinedDate(user.created_at)}</span>
                 <div className="flex items-center gap-1">
+                  {user.role === 'student' && onOpenStudent && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenStudent(user.id)}
+                      className="rounded-lg px-2 py-1 text-[11px] font-black text-indigo-600 hover:bg-slate-100 dark:text-indigo-300 dark:hover:bg-white/10"
+                      title="Student 360"
+                    >
+                      360°
+                    </button>
+                  )}
                   <button
                     onClick={() => setEditingUser(user)}
                     className="rounded-lg p-1.5 text-purple-600 hover:bg-slate-100 dark:hover:bg-white/10"
@@ -489,6 +504,17 @@ export default function AdminUsersView() {
                   </td>
                   <td className="p-4 text-right">
                     <div className="inline-flex items-center gap-1">
+                      {user.role === 'student' && onOpenStudent && (
+                        <button
+                          type="button"
+                          aria-label="Open Student 360"
+                          onClick={() => onOpenStudent(user.id)}
+                          className="rounded-xl px-2 py-1.5 text-[11px] font-black text-indigo-600 hover:bg-slate-100 dark:text-indigo-300 dark:hover:bg-white/10"
+                          title="Student 360"
+                        >
+                          360°
+                        </button>
+                      )}
                       <button
                         type="button"
                         aria-label="Edit user and relations"

@@ -12,6 +12,10 @@ import { useNow } from '../../hooks/useNow'
 import type { Tables, TablesUpdate } from '../../types/database'
 import { USER_COLUMNS, type ListedUser } from '../../lib/userColumns'
 import { Modal } from '../../components/ui/Modal'
+import {
+  AddClassToGoogle,
+  CalendarSyncCard,
+} from '../../features/calendarSync/CalendarSyncCard'
 import { InsightsError, InsightsStale } from '../insights/InsightsError'
 import {
   ArrowLeft,
@@ -1314,6 +1318,8 @@ export default function GlobalScheduleView({
         </div>
       </header>
 
+      {(tutor || student) && <CalendarSyncCard />}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-slate-900">
           <p className="text-xs font-bold tracking-wide text-slate-500 uppercase">
@@ -1720,6 +1726,23 @@ export default function GlobalScheduleView({
                 </p>
               </div>
             </div>
+            {!isFreeSlot(selectedEvent) &&
+              selectedEvent.booking_status !== 'cancelled' &&
+              new Date(selectedEvent.end_time).getTime() > now && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <AddClassToGoogle
+                    title={selectedEvent.title || 'Tech Talk Hub class'}
+                    start={selectedEvent.start_time}
+                    end={selectedEvent.end_time}
+                    joinLink={selectedEvent.meet_link}
+                    people={`Tutor: ${displayName(selectedTutor)}`}
+                  />
+                  <span className="text-xs text-slate-500">
+                    Just this class. To get every class, use “Sync to my
+                    calendar”.
+                  </span>
+                </div>
+              )}
             {(tutor || admin) && selectedEvent.class_type === 'trial' && (
               <TrialBookingDetails
                 eventId={selectedEvent.id}

@@ -178,6 +178,40 @@ export const openApiDocument: OpenApiDocument = {
         },
       },
     },
+    '/api/calendar/feed/{token}': {
+      get: {
+        operationId: 'calendarFeed',
+        tags: ['Classroom'],
+        summary: 'A student’s or tutor’s classes as a calendar feed',
+        description:
+          'An iCalendar (.ics) feed that Google Calendar, Apple Calendar and Outlook subscribe to, so classes appear and stay up to date with no Google sign-in. The token comes from the database function my_calendar_feed (Schedule page → Calendar sync) and is the only key; resetting it stops the old link. Classes from 30 days ago to 180 days ahead; tutors’ open slots are left out; cancelled classes are sent as cancelled.\n\nRate limit: 60 requests per minute per IP.',
+        security: [],
+        parameters: [
+          {
+            name: 'token',
+            in: 'path',
+            required: true,
+            description: '64 hex characters, optionally followed by .ics.',
+            schema: { type: 'string', pattern: '^[0-9a-f]{64}([.]ics)?$' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'The feed.',
+            content: { 'text/calendar': { schema: { type: 'string' } } },
+          },
+          '404': {
+            description: 'The link was reset or never existed.',
+            content: { 'text/plain': { schema: { type: 'string' } } },
+          },
+          '429': response('TooManyRequests'),
+          '503': {
+            description: 'The calendar feed migration isn’t applied yet.',
+            content: { 'text/plain': { schema: { type: 'string' } } },
+          },
+        },
+      },
+    },
     '/api/classroom/end': {
       post: {
         operationId: 'classroomEnd',

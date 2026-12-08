@@ -11,6 +11,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { Button } from '../../components/ui/Button'
 import { useNow } from '../../hooks/useNow'
 import { joinableNow, type StudentClass } from './studentInsightsData'
+import { AddClassToGoogle } from '../../features/calendarSync/CalendarSyncCard'
 
 const dayAndTime = new Intl.DateTimeFormat('en-KE', {
   weekday: 'short',
@@ -125,11 +126,27 @@ export function NextClassCard({
             {joinableNow(next, now) ? (
               <JoinButton item={next} now={now} />
             ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {next.joinPath || next.meetLink
-                  ? 'The Join button appears when the class opens.'
-                  : 'The meeting link is pending.'}
-              </p>
+              <div className="space-y-2">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {next.joinPath || next.meetLink
+                    ? 'The Join button appears when the class opens.'
+                    : 'The meeting link is pending.'}
+                </p>
+                <AddClassToGoogle
+                  title={next.title}
+                  start={next.startsAt}
+                  end={
+                    next.endsAt ??
+                    new Date(
+                      new Date(next.startsAt).getTime() + 3_600_000,
+                    ).toISOString()
+                  }
+                  joinLink={next.joinPath ?? next.meetLink}
+                  people={
+                    next.tutorName ? `Tutor: ${next.tutorName}` : undefined
+                  }
+                />
+              </div>
             )}
           </div>
         </div>

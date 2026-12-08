@@ -17,6 +17,7 @@ import recordingsRoute from './routes/recordings'
 import homeRoute from './routes/home'
 import apiDocsRoute from './routes/apiDocs'
 import aiRoute from './routes/ai'
+import calendarFeedRoute from './routes/calendarFeed'
 import callsRoute from './routes/calls'
 import notificationsRunRoute from './routes/notificationsRun'
 import whatsappWebhookRoute from './routes/whatsappWebhook'
@@ -63,6 +64,7 @@ app.use('/api/send-curriculum', sendCurriculumRoute)
 app.use('/api/classroom/token', classroomTokenRoute)
 app.use('/api/classroom/end', classroomEndRoute)
 app.use('/api/ai', aiRoute)
+app.use('/api/calendar', calendarFeedRoute)
 app.use('/api/cron/reminders', cronRemindersRoute)
 app.use('/api/cron/recordings', cronRecordingsRoute)
 app.use('/api/admin/users', adminUsersRoute)

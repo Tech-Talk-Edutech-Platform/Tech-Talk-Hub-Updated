@@ -9,6 +9,7 @@ import {
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { supabase } from '../../../supabase'
 import { useNow } from '../../../hooks/useNow'
+import { LEAD_SOURCES } from '../../../features/student360/model'
 import { sendWaitingInvites } from '../../../lib/sendWaitingInvites'
 import type {
   Tables,
@@ -535,6 +536,12 @@ export default function LeadsPage() {
       ),
     ].toSorted((a, b) => a.localeCompare(b))
   }, [leads])
+  // Suggestions when typing a source: the standard ones first (Student 360
+  // groups leads by these), then any others already in use.
+  const sourceSuggestions = useMemo(
+    () => [...new Set<string>([...LEAD_SOURCES, ...sourceOptions])],
+    [sourceOptions],
+  )
 
   const filteredLeads = useMemo(() => {
     let result = [...leads]
@@ -1723,7 +1730,7 @@ export default function LeadsPage() {
                       className={inputClass}
                     />
                     <datalist id="leads-source-options">
-                      {sourceOptions.map((source) => (
+                      {sourceSuggestions.map((source) => (
                         <option key={source} value={source}>
                           {source}
                         </option>

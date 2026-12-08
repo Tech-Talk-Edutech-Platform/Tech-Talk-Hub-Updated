@@ -50,6 +50,14 @@ const TutorClassroomsView = lazy(
 const TutorTrainingHub = lazy(() => import('./views/tutor/TutorTrainingHub'))
 const AdminHomeView = lazy(() => import('./views/admin/AdminHomeView'))
 const AdminUsersView = lazy(() => import('./views/admin/AdminUsersView'))
+const Student360View = lazy(
+  () => import('../features/student360/Student360View'),
+)
+const PortfolioView = lazy(() => import('../features/showcase/PortfolioView'))
+const ProfileView = lazy(() => import('../features/showcase/ProfileView'))
+const ShowcaseReviewView = lazy(
+  () => import('../features/showcase/ShowcaseReviewView'),
+)
 const AdminCoursesView = lazy(() => import('./views/admin/AdminCoursesView'))
 const LiveClassMonitor = lazy(() => import('./views/admin/LiveClassMonitor'))
 const ClassroomManager = lazy(
@@ -186,6 +194,22 @@ export default function DashboardLayout({
         case 'grades':
           return <StudentGradesView userId={user.id} />
 
+        case 'portfolio':
+          return (
+            <PortfolioView
+              userId={user.id}
+              onOpenProfile={() => setActiveView('profile')}
+            />
+          )
+
+        case 'profile':
+          return (
+            <ProfileView
+              userId={user.id}
+              onOpenPortfolio={() => setActiveView('portfolio')}
+            />
+          )
+
         case 'billing':
           return (
             <StudentBillingView
@@ -210,10 +234,19 @@ export default function DashboardLayout({
     if (role === 'tutor') {
       switch (activeView) {
         case 'students':
-          return (
+          return params.get('student') ? (
+            <Student360View
+              key={params.get('student')}
+              studentId={params.get('student') ?? ''}
+              viewerId={user.id}
+              backLabel="My students"
+              onBack={() => setActiveView('students')}
+            />
+          ) : (
             <TutorStudentsView
               userId={user.id}
               onOpenHomework={() => setActiveView('course-assignment')}
+              onOpenRecord={(id) => setActiveView('students', { student: id })}
             />
           )
 
@@ -277,8 +310,27 @@ export default function DashboardLayout({
     // Admin views
     if (isAdmin) {
       switch (activeView) {
+        case 'showcase':
+          return (
+            <ShowcaseReviewView
+              onOpenStudent={(id) => setActiveView('users', { student: id })}
+            />
+          )
+
         case 'users':
-          return <AdminUsersView />
+          return params.get('student') ? (
+            <Student360View
+              key={params.get('student')}
+              studentId={params.get('student') ?? ''}
+              viewerId={user.id}
+              backLabel="Users & staff"
+              onBack={() => setActiveView('users')}
+            />
+          ) : (
+            <AdminUsersView
+              onOpenStudent={(id) => setActiveView('users', { student: id })}
+            />
+          )
 
         case 'Leads':
           return <LeadsPage />

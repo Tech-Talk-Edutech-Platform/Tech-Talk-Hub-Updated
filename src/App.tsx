@@ -83,6 +83,17 @@ const SalesPreviewPage = lazy(() => import('./features/sales/SalesPreviewPage'))
 const FullCalendarView = lazy(() => import('./features/schedule/Calendar'))
 const UnifiedDashboard = lazy(() => import('./dashboards/UnifiedDashboard'))
 const RecordingSharePage = lazy(() => import('./pages/RecordingSharePage'))
+const StudentProfilePage = lazy(() =>
+  import('./pages/StudentProfilePage').then((module) => ({
+    default: module.StudentProfilePage,
+  })),
+)
+const StudentPortfolioPage = lazy(() =>
+  import('./pages/StudentProfilePage').then((module) => ({
+    default: module.StudentPortfolioPage,
+  })),
+)
+const ProfileConsentPage = lazy(() => import('./pages/ProfileConsentPage'))
 
 /** Scrolls to `/#section` targets on the landing page; must render inside the router. */
 function ScrollToHash() {
@@ -352,6 +363,32 @@ function DashboardApp({ dashboardRole }: { dashboardRole?: AppRole }) {
           element={
             <Suspense fallback={<SessionSpinner />}>
               <RecordingSharePage />
+            </Suspense>
+          }
+        />
+        {/* Students' shared profiles and the parent consent page: public by
+            link, kept out of search (robots.txt and a noindex tag). */}
+        <Route
+          path="/u/:handle"
+          element={
+            <Suspense fallback={<SessionSpinner />}>
+              <StudentProfilePage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/u/:handle/portfolio"
+          element={
+            <Suspense fallback={<SessionSpinner />}>
+              <StudentPortfolioPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/consent/:token"
+          element={
+            <Suspense fallback={<SessionSpinner />}>
+              <ProfileConsentPage />
             </Suspense>
           }
         />

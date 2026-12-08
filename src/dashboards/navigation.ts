@@ -3,6 +3,7 @@ import {
   Award,
   ClipboardCheck,
   FileCheck2,
+  FolderOpen,
   BellRing,
   BookOpen,
   Calendar,
@@ -18,9 +19,11 @@ import {
   Settings,
   ShoppingBag,
   Siren,
+  Sparkles,
   TrendingUp,
   Users,
   Users2,
+  UserRound,
   Video,
   type LucideIcon,
 } from 'lucide-react'
@@ -65,6 +68,13 @@ const studentGroups: NavigationGroup[] = [
       { id: 'exams', label: 'Exams', icon: FileCheck2 },
       { id: 'grades', label: 'Grades', icon: Award },
       { id: 'billing', label: 'Invoices & Payments', icon: ReceiptText },
+    ],
+  },
+  {
+    label: 'Showcase',
+    items: [
+      { id: 'portfolio', label: 'My Portfolio', icon: FolderOpen },
+      { id: 'profile', label: 'My Profile', icon: UserRound },
     ],
   },
 ]
@@ -117,6 +127,7 @@ const adminGroups: NavigationGroup[] = [
       { id: 'exams', label: 'Exams', icon: ClipboardCheck },
       { id: 'global-schedule', label: 'Global Schedule', icon: Calendar },
       { id: 'recordings', label: 'Recordings Manager', icon: Video },
+      { id: 'showcase', label: 'Portfolios & Profiles', icon: Sparkles },
     ],
   },
 ]
