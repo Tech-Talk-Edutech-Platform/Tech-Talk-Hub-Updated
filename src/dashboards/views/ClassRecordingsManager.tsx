@@ -10,12 +10,15 @@ import { RecordingCard } from '../../features/recordings/RecordingCard'
 import { RecordingFilters } from '../../features/recordings/RecordingFilters'
 import { UploadRecordingModal } from '../../features/recordings/UploadRecordingModal'
 import {
+  audienceFields,
   deleteRecording,
   loadRecordingLibrary,
   recordingKeys,
   recordingKind,
+  setRecordingAudience,
   NO_FILTERS,
   RECORDING_RETENTION_MONTHS,
+  type AudienceChoice,
   type RecordingFilterState,
   type Recording,
   type RecordingLibrary,
@@ -81,6 +84,39 @@ export default function ClassRecordingsManager({
       toast.error(getErrorMessage(error, 'Couldn’t delete the recording.')),
   })
 
+  const share = useMutation({
+    mutationFn: ({
+      recording,
+      choice,
+    }: {
+      recording: Recording
+      choice: AudienceChoice
+    }) => setRecordingAudience(recording, choice),
+    // Show the new choice straight away; put it back if saving fails.
+    onMutate: async ({ recording, choice }) => {
+      await client.cancelQueries({ queryKey: key })
+      const before = client.getQueryData<RecordingLibrary>(key)
+      const fields = audienceFields(choice, recording)
+      client.setQueryData<RecordingLibrary>(
+        key,
+        (old) =>
+          old && {
+            ...old,
+            recordings: old.recordings.map((item) =>
+              item.id === recording.id ? { ...item, ...fields } : item,
+            ),
+          },
+      )
+      return { before }
+    },
+    onSuccess: () => toast.success('Saved who can watch.'),
+    onError: (error, _variables, context) => {
+      if (context?.before) client.setQueryData(key, context.before)
+      toast.error(getErrorMessage(error, 'Couldn’t change who can watch.'))
+    },
+    onSettled: () => void client.invalidateQueries({ queryKey: key }),
+  })
+
   const all = library.data?.recordings ?? []
   const matching = all.filter((recording) => matchesFilters(recording, filters))
   const counts = {
@@ -112,7 +148,7 @@ export default function ClassRecordingsManager({
             {admin
               ? 'Every recording on the platform. Filter by trial or regular class, tutor and student.'
               : staff
-                ? 'Recordings of the classes you taught. Upload one, or use “Copy link” to share it with a student or parent.'
+                ? 'Recordings of the classes you taught. Choose who can watch each one, or use “Copy link” to share it with a parent.'
                 : 'Watch your past classes again. Use “Copy link” to share one with family.'}{' '}
             Recordings are kept for {RECORDING_RETENTION_MONTHS} months.
           </p>
@@ -167,6 +203,18 @@ export default function ClassRecordingsManager({
               recording={recording}
               course={courseFor(recording, library.data)}
               showAudience={staff}
+              audienceEditor={
+                staff
+                  ? {
+                      students: library.data.students,
+                      admin,
+                      saving:
+                        share.isPending &&
+                        share.variables.recording.id === recording.id,
+                      onChange: (choice) => share.mutate({ recording, choice }),
+                    }
+                  : undefined
+              }
               deleting={
                 remove.isPending && remove.variables.id === recording.id
               }

@@ -5,11 +5,13 @@ import { Loader2, UploadCloud } from 'lucide-react'
 
 import { Modal } from '../../components/ui/Modal'
 import { getErrorMessage } from '../../lib/getErrorMessage'
+import { AudienceSelect } from './AudienceSelect'
 import {
   addRecording,
   recordingFileProblem,
   RECORDING_FILE_TYPES,
   uploadRecordingFile,
+  type AudienceChoice,
   type PersonOption,
   type RecordingKind,
 } from './recordingsApi'
@@ -49,12 +51,13 @@ export function UploadRecordingModal({
   const [link, setLink] = useState('')
   const [thumbnailUrl, setThumbnailUrl] = useState('')
   const [kind, setKind] = useState<RecordingKind>('regular')
-  const [studentId, setStudentId] = useState('')
+  // No default: sharing with every student must be a choice, not an accident.
+  const [audience, setAudience] = useState<AudienceChoice | ''>('')
   const [tutorId, setTutorId] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
 
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (chosen: AudienceChoice) => {
       const recordingUrl =
         source === 'file' && file
           ? await uploadRecordingFile(userId, file)
@@ -63,7 +66,7 @@ export function UploadRecordingModal({
         title: title.trim(),
         recordingUrl,
         thumbnailUrl: thumbnailUrl.trim() || null,
-        studentId: studentId || null,
+        audience: chosen,
         // A tutor's uploads are always their own.
         tutorId: admin ? tutorId || null : userId,
         kind,
@@ -76,18 +79,20 @@ export function UploadRecordingModal({
 
   const ready =
     title.trim() !== '' &&
+    audience !== '' &&
     (source === 'file' ? file !== null : /^https?:\/\/\S+$/i.test(link.trim()))
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setProblem(null)
-    if (ready) save.mutate()
+    if (ready) save.mutate(audience)
   }
 
-  const audienceLabel = admin
-    ? tutorId
-      ? 'All of that tutor’s students'
-      : 'Nobody yet (staff only)'
+  const tutorName = tutors.find((tutor) => tutor.id === tutorId)?.full_name
+  const allLabel = admin
+    ? tutorName
+      ? `All of ${tutorName}’s students`
+      : 'All the tutor’s students (choose a tutor first)'
     : 'All my students'
 
   return (
@@ -222,7 +227,11 @@ export function UploadRecordingModal({
               <select
                 id="recording-tutor"
                 value={tutorId}
-                onChange={(event) => setTutorId(event.target.value)}
+                onChange={(event) => {
+                  setTutorId(event.target.value)
+                  // "All the tutor's students" needs a tutor.
+                  if (!event.target.value && audience === 'all') setAudience('')
+                }}
                 className={inputClass}
               >
                 <option value="">No tutor</option>
@@ -238,19 +247,24 @@ export function UploadRecordingModal({
             <label htmlFor="recording-student" className={labelClass}>
               Who can watch
             </label>
-            <select
+            <AudienceSelect
               id="recording-student"
-              value={studentId}
-              onChange={(event) => setStudentId(event.target.value)}
+              required
+              aria-describedby="recording-audience-help"
+              value={audience}
+              onChange={setAudience}
+              students={students}
+              allLabel={allLabel}
+              allDisabled={admin && !tutorId}
               className={inputClass}
+            />
+            <p
+              id="recording-audience-help"
+              className="mt-1.5 text-[11px] text-slate-400"
             >
-              <option value="">{audienceLabel}</option>
-              {students.map((student) => (
-                <option key={student.id} value={student.id}>
-                  Only {student.full_name}
-                </option>
-              ))}
-            </select>
+              It shows on those students’ dashboards. You can change this after
+              saving. “Copy link” still works for anyone you send it to.
+            </p>
           </div>
         </div>
 

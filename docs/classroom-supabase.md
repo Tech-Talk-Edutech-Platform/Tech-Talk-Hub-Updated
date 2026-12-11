@@ -208,6 +208,14 @@ A trigger on `classroom_badge_awards` appends an entry when a badge is given to 
 - The teacher's browser records the class: screen and tab audio plus the microphone, as WebM, or MP4 in Safari.
 - On stop, the file always downloads first, then uploads to the private bucket `class-recordings` at `<room code>/<timestamp>.webm`.
 - A `class_recordings` row is created with the storage path.
+- **Who can watch** is `class_recordings.visibility` (migration `20261211120000`). Tutors and admins change it under **Dashboard › Recordings**, on each recording, at any time:
+  - `class` (default): the student the recording is for, plus the students on that class's list.
+  - `student`: only that student.
+  - `all_students`: every student of the recording's tutor. Never the default: the upload form makes the tutor choose.
+  - `hidden`: no students.
+
+  Staff always see their recordings. The **Copy link** share link (`/recordings/<id>`) plays for anyone who has it, whatever this is set to.
+
 - If the upload fails, the downloaded copy is still on the teacher's computer.
 - The Recordings manager and the student dashboard open these recordings through one-hour signed URLs. Links pasted by hand (YouTube, Drive) keep working as before.
 - **Size limit:** the bucket uses the project's upload limit, which is 50 MB on the free plan. That is roughly 4–5 minutes at the recorder's 1.5 Mbps. For full classes, raise the limit under **Storage › Settings** on a paid plan. Otherwise the upload fails and the teacher keeps the downloaded file.

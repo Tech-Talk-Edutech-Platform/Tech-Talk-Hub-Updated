@@ -326,6 +326,7 @@ export type Database = {
           thumbnail_url: string | null
           title: string
           tutor_id: string | null
+          visibility: string
         }
         Insert: {
           class_kind?: string | null
@@ -337,6 +338,7 @@ export type Database = {
           thumbnail_url?: string | null
           title: string
           tutor_id?: string | null
+          visibility?: string
         }
         Update: {
           class_kind?: string | null
@@ -348,6 +350,7 @@ export type Database = {
           thumbnail_url?: string | null
           title?: string
           tutor_id?: string | null
+          visibility?: string
         }
         Relationships: [
           {
@@ -4773,6 +4776,7 @@ export type Database = {
           p_classroom_session_id: string
           p_student_id: string
           p_tutor_id: string
+          p_visibility: string
         }
         Returns: boolean
       }

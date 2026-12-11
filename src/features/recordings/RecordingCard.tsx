@@ -2,19 +2,32 @@ import { Calendar, ExternalLink, Trash2, User } from 'lucide-react'
 
 import { RecordingLink } from '../../lib/classroom/recordingLink'
 import { CopyRecordingLinkButton } from '../../components/recordings/CopyRecordingLinkButton'
+import { AudienceSelect } from './AudienceSelect'
 import { RecordingThumbnail } from './RecordingThumbnail'
 import {
+  audienceStudents,
+  currentAudience,
   recordingDeletesOn,
   recordingKind,
+  type AudienceChoice,
   type CourseArt,
+  type PersonOption,
   type Recording,
 } from './recordingsApi'
 
 type RecordingCardProps = {
   recording: Recording
   course: CourseArt | null
-  /** Staff see who it's for and the trial/regular tag. */
+  /** Staff see who can watch and the trial/regular tag. */
   showAudience: boolean
+  /** Staff change who can watch here. */
+  audienceEditor?: {
+    /** Students it can be shared with: a tutor's own, or everyone. */
+    students: PersonOption[]
+    admin: boolean
+    saving: boolean
+    onChange: (choice: AudienceChoice) => void
+  }
   onDelete?: () => void
   deleting?: boolean
 }
@@ -25,23 +38,19 @@ const shortDate = new Intl.DateTimeFormat(undefined, {
   year: 'numeric',
 })
 
-function audience(recording: Recording) {
-  if (recording.student?.full_name) return recording.student.full_name
-  if (recording.classroom_session_id) return 'Everyone in the class'
-  if (recording.tutor_id) return 'The tutor’s students'
-  return 'Staff only'
-}
-
 /** One recording in the library: picture, details and actions. */
 export function RecordingCard({
   recording,
   course,
   showAudience,
+  audienceEditor,
   onDelete,
   deleting = false,
 }: RecordingCardProps) {
   const kind = recordingKind(recording)
   const deletesOn = recordingDeletesOn(recording)
+  const audienceId = `recording-audience-${recording.id}`
+  const tutorName = recording.tutor?.full_name
 
   return (
     <article className="group flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-colors hover:border-purple-500/50 dark:border-slate-800 dark:bg-slate-900/50 dark:hover:border-slate-700">
@@ -80,11 +89,33 @@ export function RecordingCard({
               {recording.tutor?.full_name || 'Not set'}
             </dd>
           </div>
-          {showAudience && (
+          {showAudience && audienceEditor && (
             <div className="flex items-center justify-between gap-3">
-              <dt className="text-slate-400 dark:text-slate-500">For</dt>
-              <dd className="truncate font-medium text-slate-700 dark:text-slate-300">
-                {audience(recording)}
+              <dt className="shrink-0 text-slate-400 dark:text-slate-500">
+                <label htmlFor={audienceId}>Who can watch</label>
+              </dt>
+              <dd className="flex min-w-0 justify-end">
+                <AudienceSelect
+                  id={audienceId}
+                  value={currentAudience(recording)}
+                  onChange={audienceEditor.onChange}
+                  disabled={audienceEditor.saving}
+                  aria-busy={audienceEditor.saving}
+                  students={audienceStudents(
+                    audienceEditor.students,
+                    recording,
+                  )}
+                  fromClass={recording.classroom_session_id !== null}
+                  allLabel={
+                    !audienceEditor.admin
+                      ? 'All my students'
+                      : tutorName
+                        ? `All of ${tutorName}’s students`
+                        : 'All the tutor’s students (no tutor set)'
+                  }
+                  allDisabled={!recording.tutor_id}
+                  className="w-full max-w-52 cursor-pointer truncate rounded-lg border border-slate-200 bg-slate-50 py-1 pr-7 pl-2 text-xs font-medium text-slate-700 transition-colors hover:border-purple-400 focus:border-purple-500 focus:outline-hidden disabled:cursor-wait disabled:opacity-60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
+                />
               </dd>
             </div>
           )}

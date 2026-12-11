@@ -66,6 +66,97 @@ const RECORDING_SELECT = `
   session:classroom_sessions!classroom_session_id(trial_booking_id)
 `
 
+/**
+ * Who can watch a recording (class_recordings.visibility, migration
+ * 20261211120000): the student it's for plus the class it came from, only
+ * that student, all of the tutor's students, or no students. Staff always
+ * can, and so can anyone with its share link.
+ */
+export type RecordingVisibility =
+  'class' | 'student' | 'all_students' | 'hidden'
+
+/** A "Who can watch" choice as the picker holds it. */
+export type AudienceChoice = `student:${string}` | 'class' | 'all' | 'hidden'
+
+export type AudienceFields = {
+  student_id: string | null
+  visibility: RecordingVisibility
+}
+
+export function isAudienceChoice(value: string): value is AudienceChoice {
+  return (
+    value === 'class' ||
+    value === 'all' ||
+    value === 'hidden' ||
+    /^student:.+/.test(value)
+  )
+}
+
+/**
+ * The students a recording can be shared with, plus the student it's for
+ * now when they aren't on that list (e.g. a trial student in a class).
+ */
+export function audienceStudents(
+  students: PersonOption[],
+  recording: Recording,
+): PersonOption[] {
+  const id = recording.student_id
+  if (!id || students.some((option) => option.id === id)) return students
+  return [
+    { id, full_name: recording.student?.full_name ?? 'This student' },
+    ...students,
+  ]
+}
+
+/** The "Who can watch" choice a saved recording has now. */
+export function currentAudience(recording: Recording): AudienceChoice {
+  if (recording.visibility === 'hidden') return 'hidden'
+  if (recording.visibility === 'all_students') return 'all'
+  if (recording.visibility === 'class' && recording.classroom_session_id) {
+    return 'class'
+  }
+  // With no student and no class, no student can see it.
+  return recording.student_id ? `student:${recording.student_id}` : 'hidden'
+}
+
+/**
+ * The columns a choice sets. Only picking a student changes who the
+ * recording is for; the other choices keep it, so filters still find it.
+ */
+export function audienceFields(
+  choice: AudienceChoice,
+  recording?: Recording,
+): AudienceFields {
+  if (choice.startsWith('student:')) {
+    return {
+      student_id: choice.slice('student:'.length),
+      visibility: 'student',
+    }
+  }
+  const visibility: RecordingVisibility =
+    choice === 'class' ? 'class' : choice === 'all' ? 'all_students' : 'hidden'
+  return { student_id: recording?.student_id ?? null, visibility }
+}
+
+/** Changes who can watch a saved recording. */
+export async function setRecordingAudience(
+  recording: Recording,
+  choice: AudienceChoice,
+) {
+  const { data, error } = await supabase
+    .from('class_recordings')
+    .update(audienceFields(choice, recording))
+    .eq('id', recording.id)
+    .select('id')
+  if (error) throw new Error(error.message)
+  // Row-level security skips rows this person may not change.
+  if (!data?.length) {
+    throw new Error(
+      'Only the tutor who made a recording, or an admin, can change who watches it.',
+    )
+  }
+}
+
 /** Trial or regular: set on uploads, otherwise taken from the class. */
 export function recordingKind(recording: Recording): RecordingKind {
   if (recording.class_kind === 'trial' || recording.class_kind === 'regular') {
@@ -166,7 +257,7 @@ export type NewRecording = {
   /** A web link, or the storage path from {@link uploadRecordingFile}. */
   recordingUrl: string
   thumbnailUrl: string | null
-  studentId: string | null
+  audience: AudienceChoice
   tutorId: string | null
   kind: RecordingKind
 }
@@ -176,7 +267,7 @@ export async function addRecording(recording: NewRecording) {
     title: recording.title,
     recording_url: recording.recordingUrl,
     thumbnail_url: recording.thumbnailUrl,
-    student_id: recording.studentId,
+    ...audienceFields(recording.audience),
     tutor_id: recording.tutorId,
     class_kind: recording.kind,
   })
