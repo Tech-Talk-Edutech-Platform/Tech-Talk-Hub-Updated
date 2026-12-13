@@ -10,7 +10,7 @@
  * the pages directly, with no redirect in front. Change it here if the site
  * moves to a custom domain.
  */
-export const SITE_URL = 'https://tech-talk-hub-updated.vercel.app'
+export const SITE_URL = 'https://techtalk-hub.com'
 export const SITE_NAME = 'Tech Talk Hub'
 
 export type MetaImage = {
