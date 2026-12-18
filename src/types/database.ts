@@ -2477,6 +2477,32 @@ export type Database = {
         }
         Relationships: []
       }
+      student_quiz_attempt_answers: {
+        Row: {
+          answers: Json
+          attempt_id: string
+          created_at: string
+        }
+        Insert: {
+          answers?: Json
+          attempt_id: string
+          created_at?: string
+        }
+        Update: {
+          answers?: Json
+          attempt_id?: string
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'student_quiz_attempt_answers_attempt_id_fkey'
+            columns: ['attempt_id']
+            isOneToOne: true
+            referencedRelation: 'student_quiz_attempts'
+            referencedColumns: ['id']
+          },
+        ]
+      }
       student_quiz_attempts: {
         Row: {
           completed_at: string | null
@@ -4337,6 +4363,14 @@ export type Database = {
           p_start: string
         }
         Returns: Json
+      }
+      dashboard_can_review_quiz_attempt: {
+        Args: { p_attempt: string }
+        Returns: boolean
+      }
+      dashboard_can_review_student: {
+        Args: { p_student: string }
+        Returns: boolean
       }
       dashboard_can_manage_report: {
         Args: { p_student: string }

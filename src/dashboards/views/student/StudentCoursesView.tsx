@@ -11,13 +11,16 @@ import {
   FileText,
   Sparkles,
   Clock,
+  Lock,
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { supabase } from '../../../supabase'
 import { toast } from 'react-hot-toast'
-import { quizOptions } from '../../../lib/quiz'
+import { parseLessonQuiz, parseQuizResult } from '../../../lib/quiz'
+import type { QuizResult, StudentLessonQuiz } from '../../../lib/quiz'
+import { byLessonPosition, isLessonUnlocked } from '../../../lib/lessonLocks'
 
 interface Course {
   id: string
@@ -50,25 +53,6 @@ interface LessonAssignment {
   instructions?: string | null
 }
 
-interface QuizQuestion {
-  id: string
-  question_text: string
-  correct_option_index: number
-  options: string[]
-}
-
-interface LessonQuiz {
-  id: string
-  passing_score?: number | null
-  quiz_questions: QuizQuestion[]
-}
-
-interface QuizResult {
-  score: number
-  passed: boolean
-  attemptsCount: number
-}
-
 const HOMEWORK_STATUSES = [
   'pending',
   'submitted',
@@ -92,12 +76,32 @@ interface StudentWorkspace {
 }
 
 interface LessonQuizState {
-  quiz: LessonQuiz | null
+  quiz: StudentLessonQuiz | null
   result: QuizResult | null
 }
 
 function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error)
+  if (error instanceof Error) return error.message
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    typeof error.message === 'string'
+  ) {
+    return error.message
+  }
+  return String(error)
+}
+
+/** When a failed quiz opens again, in the student's own time, e.g. "Sat 20 Dec, 12:00". */
+function formatRetakeTime(iso: string) {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 /** The plain text inside a markdown node, e.g. a heading's title. */
@@ -249,7 +253,7 @@ async function loadSyllabus(
     title: phase.title,
     focus: phase.focus,
     course_lessons: phase.course_lessons
-      .toSorted((a, b) => (a.position || 0) - (b.position || 0))
+      .toSorted(byLessonPosition)
       .map((lesson) => {
         const matchingNote = (notesData || []).find(
           (n) =>
@@ -352,51 +356,20 @@ async function loadLessonAssignment(
   }
 }
 
-async function loadLessonQuiz(
-  userId: string,
-  lessonId: string,
-): Promise<LessonQuizState> {
+/**
+ * The lesson's quiz and the student's latest result. Students can't read
+ * quiz_questions (it holds the answer key), so this goes through
+ * `dashboard_lesson_quiz`, which returns the questions without the answers.
+ */
+async function loadLessonQuiz(lessonId: string): Promise<LessonQuizState> {
   try {
-    const { data: quizData, error: qErr } = await supabase
-      .from('quizzes')
-      .select('*, quiz_questions(*)')
-      .eq('lesson_id', lessonId)
-      .maybeSingle()
-
-    if (qErr) throw qErr
-    if (!quizData) return { quiz: null, result: null }
-
-    const quiz: LessonQuiz = {
-      id: quizData.id,
-      passing_score: quizData.passing_score,
-      quiz_questions: quizData.quiz_questions.map((q) => ({
-        id: q.id,
-        question_text: q.question_text,
-        correct_option_index: q.correct_option_index,
-        options: quizOptions(q.options),
-      })),
-    }
-
-    const { data: attempts, error: attErr } = await supabase
-      .from('student_quiz_attempts')
-      .select('*')
-      .eq('student_id', userId)
-      .eq('quiz_id', quizData.id)
-      .order('completed_at', { ascending: false })
-
-    const latestAttempt = attErr ? undefined : attempts[0]
-    return {
-      quiz,
-      result: latestAttempt
-        ? {
-            score: latestAttempt.score,
-            passed: latestAttempt.passed,
-            attemptsCount: attempts?.length ?? 0,
-          }
-        : null,
-    }
+    const { data, error } = await supabase.rpc('dashboard_lesson_quiz', {
+      p_lesson: lessonId,
+    })
+    if (error) throw error
+    return parseLessonQuiz(data)
   } catch (err) {
-    console.error('Error fetching lesson data:', getErrorMessage(err))
+    console.error('Error fetching lesson quiz:', getErrorMessage(err))
     return { quiz: null, result: null }
   }
 }
@@ -430,12 +403,13 @@ export default function StudentCoursesView({
   >({})
 
   // Quiz state for active lesson
-  const [lessonQuiz, setLessonQuiz] = useState<LessonQuiz | null>(null)
-  const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({})
+  const [lessonQuiz, setLessonQuiz] = useState<StudentLessonQuiz | null>(null)
+  /** The option picked for each question, by question id. */
+  const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({})
   const [submittingQuiz, setSubmittingQuiz] = useState(false)
   const [quizResult, setQuizResult] = useState<QuizResult | null>(null)
-  const [canRetakeQuiz, setCanRetakeQuiz] = useState(true)
-  const [retakeCountdown, setRetakeCountdown] = useState('')
+  // Ticks once a second while a failed quiz counts down to its retake.
+  const [clock, setClock] = useState(() => Date.now())
 
   // Homework state for active lesson
   const [lessonAssignment, setLessonAssignment] =
@@ -473,13 +447,23 @@ export default function StudentCoursesView({
                   ),
                 )
               : undefined
-          const requestedLesson = requestedPhase?.course_lessons.find(
-            (lesson) => lesson.id === requestedLessonId,
-          )
+          const requestedIndex =
+            requestedPhase?.course_lessons.findIndex(
+              (lesson) => lesson.id === requestedLessonId,
+            ) ?? -1
+          const requestedLesson =
+            requestedIndex >= 0
+              ? requestedPhase?.course_lessons[requestedIndex]
+              : undefined
+          // A link to a locked lesson opens the current lesson instead.
           const eligibleLesson =
             requestedLesson &&
-            (workspace.completedIds.has(requestedLesson.id) ||
-              requestedLesson.id === workspace.syllabus.firstLesson?.id)
+            requestedPhase &&
+            isLessonUnlocked(
+              requestedPhase.course_lessons,
+              requestedIndex,
+              workspace.completedIds,
+            )
           setOpenPhases(
             eligibleLesson && requestedPhase
               ? { ...workspace.syllabus.openPhases, [requestedPhase.id]: true }
@@ -516,7 +500,7 @@ export default function StudentCoursesView({
     if (!selectedLessonId) return undefined
     let cancelled = false
 
-    void loadLessonQuiz(userId, selectedLessonId).then(({ quiz, result }) => {
+    void loadLessonQuiz(selectedLessonId).then(({ quiz, result }) => {
       if (cancelled) return
       setLessonQuiz(quiz)
       setQuizResult(result)
@@ -533,43 +517,42 @@ export default function StudentCoursesView({
     }
   }, [userId, selectedLessonId])
 
-  // Countdown timer checker for Saturday retakes
+  // A failed quiz stays locked until the Saturday noon (Nairobi time) after
+  // the attempt. The server sets that time and enforces it; this only counts
+  // down to it.
+  const retakeOpensAt =
+    quizResult && !quizResult.passed && quizResult.nextRetakeAt
+      ? new Date(quizResult.nextRetakeAt).getTime()
+      : null
   useEffect(() => {
-    if (!quizResult || quizResult.passed) return undefined
+    if (retakeOpensAt === null || Number.isNaN(retakeOpensAt)) return undefined
 
-    const updateCountdown = () => {
-      const now = new Date()
-      // Calculate next Saturday at 12:00 PM (12:00)
-      const target = new Date()
-      const dayOfWeek = now.getDay() // 0 is Sunday, 6 is Saturday
-      const daysUntilSaturday = (6 - dayOfWeek + 7) % 7
-
-      target.setDate(now.getDate() + daysUntilSaturday)
-      target.setHours(12, 0, 0, 0)
-
-      // If today is Saturday and it's past 12 PM, target next Saturday
-      if (dayOfWeek === 6 && now.getTime() > target.getTime()) {
-        target.setDate(target.getDate() + 7)
-      }
-
-      const diff = target.getTime() - now.getTime()
-      if (diff <= 0) {
-        setCanRetakeQuiz(true)
-        setRetakeCountdown('')
-      } else {
-        setCanRetakeQuiz(false)
-        const days = Math.floor(diff / (1000 * 60 * 60 * 24))
-        const hours = Math.floor((diff / (1000 * 60 * 60)) % 24)
-        const minutes = Math.floor((diff / 1000 / 60) % 60)
-        const seconds = Math.floor((diff / 1000) % 60)
-        setRetakeCountdown(`${days}d ${hours}h ${minutes}m ${seconds}s`)
-      }
+    const tick = () => {
+      const now = Date.now()
+      setClock(now)
+      // Runs only after `interval` below is set (timers are async).
+      if (now >= retakeOpensAt) clearInterval(interval)
     }
+    const first = setTimeout(tick, 0)
+    const interval = setInterval(tick, 1000)
+    return () => {
+      clearTimeout(first)
+      clearInterval(interval)
+    }
+  }, [retakeOpensAt])
 
-    updateCountdown()
-    const interval = setInterval(updateCountdown, 1000)
-    return () => clearInterval(interval)
-  }, [quizResult])
+  const retakeMsLeft =
+    retakeOpensAt === null || Number.isNaN(retakeOpensAt)
+      ? 0
+      : retakeOpensAt - clock
+  const canRetakeQuiz = retakeMsLeft <= 0
+  const retakeCountdown = canRetakeQuiz
+    ? ''
+    : `${Math.floor(retakeMsLeft / (1000 * 60 * 60 * 24))}d ${Math.floor(
+        (retakeMsLeft / (1000 * 60 * 60)) % 24,
+      )}h ${Math.floor((retakeMsLeft / 1000 / 60) % 60)}m ${Math.floor(
+        (retakeMsLeft / 1000) % 60,
+      )}s`
 
   /** Switches lessons, clearing the previous lesson's quiz and homework. */
   const selectLesson = (lesson: Lesson | null) => {
@@ -577,8 +560,6 @@ export default function StudentCoursesView({
       setLessonQuiz(null)
       setQuizAnswers({})
       setQuizResult(null)
-      setCanRetakeQuiz(true)
-      setRetakeCountdown('')
       setLessonAssignment(null)
       setSubmissionText('')
     }
@@ -624,8 +605,19 @@ export default function StudentCoursesView({
         next.add(lessonId)
         return next
       })
+      // Completing a lesson opens the next one in its phase (see lessonLocks).
+      const phase = phases.find((p) =>
+        p.course_lessons.some((lesson) => lesson.id === lessonId),
+      )
+      const index =
+        phase?.course_lessons.findIndex((lesson) => lesson.id === lessonId) ??
+        -1
+      const nextInPhase =
+        index >= 0 ? phase?.course_lessons.at(index + 1) : undefined
       toast.success(
-        'Lesson automatically marked complete! 🎉 Please wait for your teacher to unlock the next lesson.',
+        nextInPhase
+          ? `Lesson complete! 🎉 “${nextInPhase.title}” is now unlocked.`
+          : 'Lesson complete! 🎉',
       )
     } catch (err) {
       console.error('Error marking lesson complete:', getErrorMessage(err))
@@ -661,37 +653,43 @@ export default function StudentCoursesView({
     e.preventDefault()
     if (!lessonQuiz) return
 
+    const unanswered = lessonQuiz.quiz_questions.filter(
+      (q) => quizAnswers[q.id] === undefined,
+    ).length
+    if (unanswered > 0) {
+      toast.error(
+        unanswered === 1
+          ? 'Answer the last question before you submit.'
+          : `Answer all the questions before you submit (${unanswered} left).`,
+      )
+      return
+    }
+
     setSubmittingQuiz(true)
     try {
-      const questions = lessonQuiz.quiz_questions
-      const correctCount = questions.filter(
-        (q, idx) => quizAnswers[idx] === q.correct_option_index,
-      ).length
-
-      const score = Math.round((correctCount / questions.length) * 100)
-      const passingScore = lessonQuiz.passing_score || 70
-      const passed = score >= passingScore
-
-      await supabase.from('student_quiz_attempts').insert({
-        student_id: userId,
-        quiz_id: lessonQuiz.id,
-        score,
-        passed,
+      // The server marks the quiz, keeps the answers for the tutor, and
+      // enforces the rules: pass once, and a failed quiz stays locked until
+      // the next Saturday noon.
+      const { data, error } = await supabase.rpc('submit_dashboard_quiz', {
+        p_quiz: lessonQuiz.id,
+        p_answers: quizAnswers,
       })
+      if (error) throw error
 
-      const newResult = {
-        score,
-        passed,
-        attemptsCount: (quizResult?.attemptsCount || 0) + 1,
-      }
+      const newResult = parseQuizResult(data)
+      if (!newResult) throw new Error('The quiz result could not be read.')
       setQuizResult(newResult)
 
-      if (passed) {
-        toast.success(`Quiz Passed! You got ${score}% 🎉`)
+      if (newResult.passed) {
+        toast.success(`Quiz passed! You got ${newResult.score}% 🎉`)
         checkAndAutoComplete(newResult, lessonAssignment)
       } else {
+        setQuizAnswers({})
         toast.error(
-          `You got ${score}%. Assessment failed. Grade is recorded until Saturday 6 PM retake.`,
+          `You got ${newResult.score}%. Your grade is recorded.` +
+            (newResult.nextRetakeAt
+              ? ` You can retake it from ${formatRetakeTime(newResult.nextRetakeAt)}.`
+              : ''),
         )
       }
     } catch (err) {
@@ -811,6 +809,15 @@ export default function StudentCoursesView({
       : 0
   const nextLesson =
     courseLessons.find((lesson) => !completedLessonIds.has(lesson.id)) ?? null
+
+  const quizPassed = quizResult?.passed === true
+  // Failed, and the retake time the server gave hasn't come yet.
+  const quizLocked = quizResult !== null && !quizResult.passed && !canRetakeQuiz
+  const passMark = lessonQuiz?.passing_score ?? 70
+  const homeworkOutstanding =
+    lessonAssignment !== null &&
+    lessonAssignment.status !== 'submitted' &&
+    lessonAssignment.status !== 'completed'
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 text-gray-900 md:p-8 dark:text-white">
@@ -1056,21 +1063,48 @@ export default function StudentCoursesView({
 
                         {isOpen && (
                           <div className="space-y-1.5 border-t border-gray-200/50 p-2 pt-0 dark:border-white/5">
-                            {phase.course_lessons?.map((lesson) => {
+                            {phase.course_lessons.map((lesson, lessonIdx) => {
                               const isSelected =
                                 selectedLesson?.id === lesson.id
                               const isDone = completedLessonIds.has(lesson.id)
+                              const isLocked = !isLessonUnlocked(
+                                phase.course_lessons,
+                                lessonIdx,
+                                completedLessonIds,
+                              )
+                              const previousTitle = phase.course_lessons.at(
+                                lessonIdx - 1,
+                              )?.title
 
                               return (
                                 <button
                                   key={lesson.id}
                                   type="button"
                                   aria-current={isSelected ? 'true' : undefined}
-                                  onClick={() => selectLesson(lesson)}
+                                  aria-disabled={isLocked || undefined}
+                                  title={
+                                    isLocked
+                                      ? 'Locked: finish the lesson before this one'
+                                      : undefined
+                                  }
+                                  onClick={() => {
+                                    if (isLocked) {
+                                      toast.error(
+                                        previousTitle
+                                          ? `This lesson is locked. Finish “${previousTitle}” first (pass its quiz and hand in its homework), or ask your teacher to unlock it.`
+                                          : 'This lesson is locked. Ask your teacher to unlock it.',
+                                        { id: 'lesson-locked' },
+                                      )
+                                      return
+                                    }
+                                    selectLesson(lesson)
+                                  }}
                                   className={`flex w-full items-center justify-between rounded-xl border p-2.5 text-left transition-all ${
                                     isSelected
                                       ? 'border-transparent bg-purple-600 text-white shadow-md'
-                                      : 'border-gray-200/60 bg-white hover:border-purple-500/30 dark:border-white/5 dark:bg-white/3'
+                                      : isLocked
+                                        ? 'cursor-not-allowed border-dashed border-gray-300 bg-white opacity-60 dark:border-white/10 dark:bg-white/3'
+                                        : 'border-gray-200/60 bg-white hover:border-purple-500/30 dark:border-white/5 dark:bg-white/3'
                                   }`}
                                 >
                                   <div className="flex min-w-0 items-center gap-2 pr-2">
@@ -1082,6 +1116,12 @@ export default function StudentCoursesView({
                                             ? 'text-white'
                                             : 'text-emerald-500'
                                         }
+                                      />
+                                    ) : isLocked ? (
+                                      <Lock
+                                        size={15}
+                                        className="shrink-0 text-gray-400"
+                                        aria-label="Locked"
                                       />
                                     ) : (
                                       <Circle
@@ -1103,14 +1143,16 @@ export default function StudentCoursesView({
                                       {lesson.title}
                                     </span>
                                   </div>
-                                  <ChevronRight
-                                    size={13}
-                                    className={
-                                      isSelected
-                                        ? 'text-white/80'
-                                        : 'text-gray-400'
-                                    }
-                                  />
+                                  {!isLocked && (
+                                    <ChevronRight
+                                      size={13}
+                                      className={
+                                        isSelected
+                                          ? 'text-white/80'
+                                          : 'text-gray-400'
+                                      }
+                                    />
+                                  )}
                                 </button>
                               )
                             })}
@@ -1146,8 +1188,7 @@ export default function StudentCoursesView({
                       >
                         {completedLessonIds.has(selectedLesson.id) ? (
                           <>
-                            <CheckCircle2 size={16} /> Completed (Wait for
-                            teacher to unlock next)
+                            <CheckCircle2 size={16} /> Completed
                           </>
                         ) : (
                           <>
@@ -1180,13 +1221,25 @@ export default function StudentCoursesView({
                         >
                           {quizResult.passed ? (
                             <span>
-                              🎉 You passed! Please wait for your teacher to
-                              unlock the next lesson.
+                              🎉 You passed with {quizResult.score}%!{' '}
+                              {completedLessonIds.has(selectedLesson.id)
+                                ? 'This lesson is complete.'
+                                : homeworkOutstanding
+                                  ? 'Hand in the homework below to finish this lesson.'
+                                  : 'Your teacher will unlock the next lesson.'}
+                            </span>
+                          ) : quizLocked && quizResult.nextRetakeAt ? (
+                            <span>
+                              ⚠️ You scored {quizResult.score}%, below the pass
+                              mark of {passMark}%. Your grade is recorded. The
+                              quiz unlocks for a retake on{' '}
+                              {formatRetakeTime(quizResult.nextRetakeAt)}.
                             </span>
                           ) : (
                             <span>
-                              ⚠️ You did not pass. Grade recorded. Retakes
-                              unlock Saturday at 12:00 PM.
+                              ⚠️ You scored {quizResult.score}%, below the pass
+                              mark of {passMark}%. The retake is open now:
+                              answer the questions below and submit again.
                             </span>
                           )}
                         </div>
@@ -1213,85 +1266,101 @@ export default function StudentCoursesView({
                                 />{' '}
                                 Lesson Quiz
                               </h3>
+                              <span className="text-xs font-bold text-gray-500 dark:text-gray-400">
+                                Pass mark {passMark}%
+                              </span>
                             </div>
 
-                            <form
-                              onSubmit={(e) => void handleQuizSubmit(e)}
-                              className="space-y-6"
-                            >
-                              {lessonQuiz.quiz_questions.map((q, qIdx) => (
-                                <div
-                                  key={q.id}
-                                  className="space-y-3 rounded-xl border border-gray-200/50 bg-white p-5 dark:border-white/5 dark:bg-white/4"
-                                >
-                                  <p className="text-sm font-bold text-gray-900 dark:text-white">
-                                    {qIdx + 1}. {q.question_text}
-                                  </p>
-                                  <div className="space-y-2">
-                                    {q.options.map((opt, oIdx) => (
-                                      <label
-                                        // oxlint-disable-next-line react/no-array-index-key -- a question's options are a fixed list that is never reordered, so the position is the option's identity
-                                        key={oIdx}
-                                        className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-xs transition-all md:text-sm ${
-                                          quizAnswers[qIdx] === oIdx
-                                            ? 'border-purple-600 bg-purple-600 text-white shadow-xs'
-                                            : 'border-gray-200 bg-gray-50 text-gray-800 hover:border-purple-500/30 dark:border-white/10 dark:bg-white/2 dark:text-gray-200'
-                                        }`}
-                                      >
-                                        <input
-                                          type="radio"
-                                          name={`question-${qIdx}`}
-                                          checked={quizAnswers[qIdx] === oIdx}
-                                          onChange={() =>
-                                            setQuizAnswers({
-                                              ...quizAnswers,
-                                              [qIdx]: oIdx,
-                                            })
-                                          }
-                                          className="hidden"
-                                        />
-                                        <span
-                                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                                            quizAnswers[qIdx] === oIdx
-                                              ? 'border-white bg-white font-bold text-purple-600'
-                                              : 'border-gray-400'
-                                          }`}
-                                        >
-                                          {quizAnswers[qIdx] === oIdx && (
-                                            <span className="h-2 w-2 rounded-full bg-purple-600" />
-                                          )}
-                                        </span>
-                                        <span>{opt}</span>
-                                      </label>
-                                    ))}
-                                  </div>
-                                </div>
-                              ))}
-
-                              <button
-                                type="submit"
-                                disabled={
-                                  submittingQuiz ||
-                                  (!canRetakeQuiz &&
-                                    quizResult !== null &&
-                                    !quizResult.passed)
-                                }
-                                className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-purple-600/20 transition-all hover:bg-purple-700 disabled:opacity-50"
+                            {quizPassed ? (
+                              <p className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                                <CheckCircle2 size={16} aria-hidden="true" />
+                                Quiz passed with {quizResult?.score}%.
+                              </p>
+                            ) : (
+                              <form
+                                onSubmit={(e) => void handleQuizSubmit(e)}
+                                className="space-y-6"
                               >
-                                {submittingQuiz ? (
-                                  <>Submitting Quiz...</>
-                                ) : !canRetakeQuiz &&
-                                  quizResult &&
-                                  !quizResult.passed ? (
-                                  <>
-                                    <Clock size={16} /> Retakes Available in{' '}
-                                    {retakeCountdown}
-                                  </>
-                                ) : (
-                                  <>Submit Quiz Assessment</>
-                                )}
-                              </button>
-                            </form>
+                                <fieldset
+                                  disabled={quizLocked || submittingQuiz}
+                                  className="space-y-6 disabled:opacity-60"
+                                >
+                                  {lessonQuiz.quiz_questions.map((q, qIdx) => (
+                                    <div
+                                      key={q.id}
+                                      className="space-y-3 rounded-xl border border-gray-200/50 bg-white p-5 dark:border-white/5 dark:bg-white/4"
+                                    >
+                                      <p className="text-sm font-bold text-gray-900 dark:text-white">
+                                        {qIdx + 1}. {q.question_text}
+                                      </p>
+                                      <div className="space-y-2">
+                                        {q.options.map((opt, oIdx) => (
+                                          <label
+                                            // oxlint-disable-next-line react/no-array-index-key -- a question's options are a fixed list that is never reordered, so the position is the option's identity
+                                            key={oIdx}
+                                            className={`flex items-center gap-3 rounded-lg border p-3 text-xs transition-all md:text-sm ${
+                                              quizLocked
+                                                ? 'cursor-not-allowed'
+                                                : 'cursor-pointer'
+                                            } ${
+                                              quizAnswers[q.id] === oIdx
+                                                ? 'border-purple-600 bg-purple-600 text-white shadow-xs'
+                                                : 'border-gray-200 bg-gray-50 text-gray-800 hover:border-purple-500/30 dark:border-white/10 dark:bg-white/2 dark:text-gray-200'
+                                            }`}
+                                          >
+                                            <input
+                                              type="radio"
+                                              name={`question-${q.id}`}
+                                              checked={
+                                                quizAnswers[q.id] === oIdx
+                                              }
+                                              onChange={() =>
+                                                setQuizAnswers({
+                                                  ...quizAnswers,
+                                                  [q.id]: oIdx,
+                                                })
+                                              }
+                                              className="hidden"
+                                            />
+                                            <span
+                                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                                                quizAnswers[q.id] === oIdx
+                                                  ? 'border-white bg-white font-bold text-purple-600'
+                                                  : 'border-gray-400'
+                                              }`}
+                                            >
+                                              {quizAnswers[q.id] === oIdx && (
+                                                <span className="h-2 w-2 rounded-full bg-purple-600" />
+                                              )}
+                                            </span>
+                                            <span>{opt}</span>
+                                          </label>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </fieldset>
+
+                                <button
+                                  type="submit"
+                                  disabled={submittingQuiz || quizLocked}
+                                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-purple-600/20 transition-all hover:bg-purple-700 disabled:opacity-50"
+                                >
+                                  {submittingQuiz ? (
+                                    <>Submitting Quiz...</>
+                                  ) : quizLocked ? (
+                                    <>
+                                      <Clock size={16} aria-hidden="true" />{' '}
+                                      Retake opens in {retakeCountdown}
+                                    </>
+                                  ) : quizResult ? (
+                                    <>Submit Retake</>
+                                  ) : (
+                                    <>Submit Quiz Assessment</>
+                                  )}
+                                </button>
+                              </form>
+                            )}
                           </div>
                         )}
 

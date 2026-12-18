@@ -22,7 +22,9 @@ import {
   USER_COLUMNS,
   USER_COLUMNS_WITH_COUNTRY,
 } from '../../../lib/userColumns'
-import { quizOptions } from '../../../lib/quiz'
+import { parseQuizAnswers, quizOptions } from '../../../lib/quiz'
+import type { QuizAnswerReview } from '../../../lib/quiz'
+import { byLessonPosition, isLessonUnlocked } from '../../../lib/lessonLocks'
 import { Avatar } from '../../../components/ui/Avatar'
 import { StudentProfileCard } from './StudentProfileCard'
 
@@ -78,6 +80,7 @@ interface StudentAttempt {
   quiz_id: string | null
   score: number
   passed: boolean
+  completed_at: string | null
 }
 
 interface LessonDetails {
@@ -88,6 +91,101 @@ interface LessonDetails {
   } | null
   quiz: { id: string; title: string; passing_score?: number | null } | null
   questions: Tables<'quiz_questions'>[]
+}
+
+/** How a student's answer to one option reads in the tutor's review. */
+function reviewOptionStyle(
+  question: QuizAnswerReview,
+  optionIdx: number,
+): { className: string; note: string } {
+  const chosen = question.chosenIndex === optionIdx
+  const correct = question.correctIndex === optionIdx
+  if (chosen && correct) {
+    return {
+      className:
+        'border-emerald-500/30 bg-emerald-500/10 font-bold text-emerald-600',
+      note: '✓ Student’s answer',
+    }
+  }
+  if (chosen) {
+    return {
+      className: 'border-rose-500/30 bg-rose-500/10 font-bold text-rose-600',
+      note: '✗ Student’s answer',
+    }
+  }
+  if (correct) {
+    return {
+      className:
+        'border-dashed border-emerald-500/40 text-emerald-600 dark:text-emerald-400',
+      note: 'Correct answer',
+    }
+  }
+  return {
+    className:
+      'border-gray-200 text-gray-600 dark:border-white/10 dark:text-gray-400',
+    note: '',
+  }
+}
+
+/** The student's answers on an attempt, marked right or wrong. */
+function QuizAnswersReview({ review }: { review: QuizAnswerReview[] }) {
+  const correctCount = review.filter(
+    (q) => q.chosenIndex !== null && q.chosenIndex === q.correctIndex,
+  ).length
+
+  return (
+    <div className="space-y-2.5">
+      <p className="text-[11px] font-bold text-gray-600 dark:text-gray-300">
+        Student’s answers: {correctCount} of {review.length} correct
+      </p>
+      <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+        {review.map((q, idx) => {
+          const isRight =
+            q.chosenIndex !== null && q.chosenIndex === q.correctIndex
+          return (
+            <div
+              key={q.questionId || idx}
+              className="space-y-1.5 rounded-xl bg-gray-50 p-3 text-xs dark:bg-white/5"
+            >
+              <p className="font-bold text-gray-900 dark:text-white">
+                <span
+                  className={isRight ? 'text-emerald-600' : 'text-rose-600'}
+                  aria-label={isRight ? 'Correct' : 'Wrong'}
+                >
+                  {isRight ? '✓' : '✗'}
+                </span>{' '}
+                Q{idx + 1}. {q.questionText}
+              </p>
+              {q.chosenIndex === null && (
+                <p className="pl-3 text-[11px] font-bold text-rose-600">
+                  No answer given
+                </p>
+              )}
+              <div className="grid grid-cols-1 gap-1.5 pl-3 sm:grid-cols-2">
+                {q.options.map((opt, optIdx) => {
+                  const { className, note } = reviewOptionStyle(q, optIdx)
+                  return (
+                    <span
+                      // oxlint-disable-next-line react/no-array-index-key -- a question's options are a fixed list that is never reordered, so the position is the option's identity
+                      key={optIdx}
+                      className={`rounded-lg border p-1.5 text-[11px] ${className}`}
+                    >
+                      {optIdx + 1}. {opt}
+                      {note && (
+                        <span className="block text-[10px] font-bold">
+                          {note}
+                        </span>
+                      )}
+                    </span>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
 }
 
 export default function TutorStudentsView({
@@ -126,6 +224,11 @@ export default function TutorStudentsView({
   const [expandedLessonId, setExpandedLessonId] = useState<string | null>(null)
   const [lessonContentMap, setLessonContentMap] = useState<
     Record<string, LessonDetails>
+  >({})
+  // The student's saved answers, by attempt id; null when none were saved
+  // (attempts from before answers were kept only have a score).
+  const [attemptAnswers, setAttemptAnswers] = useState<
+    Record<string, QuizAnswerReview[] | null>
   >({})
 
   useEffect(() => {
@@ -266,14 +369,16 @@ export default function TutorStudentsView({
           id: phase.id,
           phase_number: phase.phase_number,
           title: phase.title,
-          course_lessons: phase.course_lessons.map((lesson) => ({
-            id: lesson.id,
-            title: lesson.title,
-            position: lesson.position,
-            quiz:
-              (quizzesData || []).find((q) => q.lesson_id === lesson.id) ||
-              null,
-          })),
+          course_lessons: phase.course_lessons
+            .toSorted(byLessonPosition)
+            .map((lesson) => ({
+              id: lesson.id,
+              title: lesson.title,
+              position: lesson.position,
+              quiz:
+                (quizzesData || []).find((q) => q.lesson_id === lesson.id) ||
+                null,
+            })),
         }))
 
         setStudentPhases(enrichedPhases)
@@ -304,9 +409,25 @@ export default function TutorStudentsView({
     void fetchStudentAcademicData()
   }, [selectedStudent, selectedCourseId])
 
+  /** The answers the student gave on one attempt (loaded once per attempt). */
+  const loadAttemptAnswers = async (attemptId: string) => {
+    if (attemptId in attemptAnswers) return
+    const { data, error } = await supabase
+      .from('student_quiz_attempt_answers')
+      .select('answers')
+      .eq('attempt_id', attemptId)
+      .maybeSingle()
+    if (error) console.error('Error loading the student’s quiz answers:', error)
+    setAttemptAnswers((prev) => ({
+      ...prev,
+      [attemptId]: data ? parseQuizAnswers(data.answers) : null,
+    }))
+  }
+
   const handleLessonClick = async (
     lessonId: string,
-    isUnlocked: boolean | null,
+    isUnlocked: boolean,
+    attemptId: string | null,
   ) => {
     if (!isUnlocked) {
       toast.error('Lesson is locked. Unlock it first to inspect content.')
@@ -319,6 +440,7 @@ export default function TutorStudentsView({
     }
 
     setExpandedLessonId(lessonId)
+    if (attemptId) void loadAttemptAnswers(attemptId)
 
     if (lessonContentMap[lessonId]) return
 
@@ -709,14 +831,11 @@ export default function TutorStudentsView({
                               const isCompleted = completedLessonIds.has(
                                 lesson.id,
                               )
-                              const prevLesson =
-                                lessonIdx > 0
-                                  ? lessonsArray[lessonIdx - 1]
-                                  : null
-                              const isUnlocked =
-                                lessonIdx === 0 ||
-                                (prevLesson &&
-                                  completedLessonIds.has(prevLesson.id))
+                              const isUnlocked = isLessonUnlocked(
+                                lessonsArray,
+                                lessonIdx,
+                                completedLessonIds,
+                              )
 
                               const quiz = lesson.quiz
                               const attempt = quiz
@@ -724,6 +843,20 @@ export default function TutorStudentsView({
                                     (a) => a.quiz_id === quiz.id,
                                   )
                                 : null
+
+                              const attemptCount = quiz
+                                ? studentAttempts.filter(
+                                    (a) => a.quiz_id === quiz.id,
+                                  ).length
+                                : 0
+                              // undefined while loading; null when none were saved
+                              const answerReview:
+                                QuizAnswerReview[] | null | undefined =
+                                attempt && attempt.id in attemptAnswers
+                                  ? attemptAnswers[attempt.id]
+                                  : attempt
+                                    ? undefined
+                                    : null
 
                               const isExpanded = expandedLessonId === lesson.id
                               const lessonDetails = lessonContentMap[lesson.id]
@@ -744,6 +877,7 @@ export default function TutorStudentsView({
                                         void handleLessonClick(
                                           lesson.id,
                                           isUnlocked,
+                                          attempt?.id ?? null,
                                         )
                                       }
                                       className={`flex-1 space-y-1 text-left ${isUnlocked ? 'group cursor-pointer' : 'cursor-not-allowed'}`}
@@ -908,46 +1042,89 @@ export default function TutorStudentsView({
                                                   }
                                                   %)
                                                 </p>
-                                                {lessonDetails.questions
-                                                  .length > 0 ? (
-                                                  <div className="max-h-60 space-y-2.5 overflow-y-auto pr-1">
-                                                    {lessonDetails.questions.map(
-                                                      (q, idx) => (
-                                                        <div
-                                                          key={q.id}
-                                                          className="space-y-1.5 rounded-xl bg-gray-50 p-3 text-xs dark:bg-white/5"
-                                                        >
-                                                          <p className="font-bold text-gray-900 dark:text-white">
-                                                            Q{idx + 1}.{' '}
-                                                            {q.question_text}
-                                                          </p>
-                                                          <div className="grid grid-cols-1 gap-1.5 pl-3 sm:grid-cols-2">
-                                                            {quizOptions(
-                                                              q.options,
-                                                            ).map(
-                                                              (opt, optIdx) => (
-                                                                <span
-                                                                  // oxlint-disable-next-line react/no-array-index-key -- a question's options are a fixed list that is never reordered, so the position is the option's identity
-                                                                  key={optIdx}
-                                                                  className={`rounded-lg border p-1.5 text-[11px] ${
-                                                                    optIdx ===
-                                                                    q.correct_option_index
-                                                                      ? 'border-emerald-500/30 bg-emerald-500/10 font-bold text-emerald-600'
-                                                                      : 'border-gray-200 text-gray-600 dark:border-white/10 dark:text-gray-400'
-                                                                  }`}
-                                                                >
-                                                                  {optIdx + 1}.{' '}
-                                                                  {opt}{' '}
-                                                                  {optIdx ===
-                                                                    q.correct_option_index &&
-                                                                    '✓'}
-                                                                </span>
-                                                              ),
-                                                            )}
+                                                {attempt && (
+                                                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                                                    Latest attempt:{' '}
+                                                    <span
+                                                      className={
+                                                        attempt.passed
+                                                          ? 'font-bold text-emerald-600'
+                                                          : 'font-bold text-rose-600'
+                                                      }
+                                                    >
+                                                      {attempt.score}% (
+                                                      {attempt.passed
+                                                        ? 'Passed'
+                                                        : 'Failed'}
+                                                      )
+                                                    </span>
+                                                    {attemptCount > 1 &&
+                                                      ` · ${attemptCount} attempts`}
+                                                    {attempt.completed_at &&
+                                                      ` · ${new Date(
+                                                        attempt.completed_at,
+                                                      ).toLocaleString(
+                                                        undefined,
+                                                        {
+                                                          dateStyle: 'medium',
+                                                          timeStyle: 'short',
+                                                        },
+                                                      )}`}
+                                                  </p>
+                                                )}
+                                                {attempt &&
+                                                answerReview === undefined ? (
+                                                  <p className="text-xs text-gray-400">
+                                                    Loading the student’s
+                                                    answers…
+                                                  </p>
+                                                ) : answerReview &&
+                                                  answerReview.length > 0 ? (
+                                                  <QuizAnswersReview
+                                                    review={answerReview}
+                                                  />
+                                                ) : lessonDetails.questions
+                                                    .length > 0 ? (
+                                                  <div className="space-y-2.5">
+                                                    <p className="rounded-lg bg-amber-500/10 p-2 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                                                      {attempt
+                                                        ? 'This attempt was taken before answers were saved, so only its score is available. Answers show here for attempts from now on.'
+                                                        : 'Not attempted yet. The student’s answers will show here once they take the quiz.'}
+                                                    </p>
+                                                    <div className="max-h-60 space-y-2.5 overflow-y-auto pr-1">
+                                                      {lessonDetails.questions.map(
+                                                        (q, idx) => (
+                                                          <div
+                                                            key={q.id}
+                                                            className="space-y-1.5 rounded-xl bg-gray-50 p-3 text-xs dark:bg-white/5"
+                                                          >
+                                                            <p className="font-bold text-gray-900 dark:text-white">
+                                                              Q{idx + 1}.{' '}
+                                                              {q.question_text}
+                                                            </p>
+                                                            <div className="grid grid-cols-1 gap-1.5 pl-3 sm:grid-cols-2">
+                                                              {quizOptions(
+                                                                q.options,
+                                                              ).map(
+                                                                (
+                                                                  opt,
+                                                                  optIdx,
+                                                                ) => (
+                                                                  <span
+                                                                    // oxlint-disable-next-line react/no-array-index-key -- a question's options are a fixed list that is never reordered, so the position is the option's identity
+                                                                    key={optIdx}
+                                                                    className="rounded-lg border border-gray-200 p-1.5 text-[11px] text-gray-600 dark:border-white/10 dark:text-gray-400"
+                                                                  >
+                                                                    {optIdx + 1}
+                                                                    . {opt}
+                                                                  </span>
+                                                                ),
+                                                              )}
+                                                            </div>
                                                           </div>
-                                                        </div>
-                                                      ),
-                                                    )}
+                                                        ),
+                                                      )}
+                                                    </div>
                                                   </div>
                                                 ) : (
                                                   <p className="text-xs text-gray-400 italic">
